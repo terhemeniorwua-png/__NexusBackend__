@@ -1097,30 +1097,76 @@ Archived projects may transfer; soft-deleted projects return 404. Errors use
 invisible project, 409 for a concurrent owner change or manager invariant, and
 422 for an ineligible recipient.
 
-## Channel access (Phase 7)
+## Channel access (Phase 7) + default system channels
 
-Channels expose access metadata only; message storage and delivery are not part
-of this API. All routes require an authenticated active account and an active
+All channel routes require an authenticated active account and an active
 workspace membership. `WORKSPACE` channels are visible to active members except
 collaborators; `TEAM`, `DEPARTMENT`, and `PROJECT` channels inherit current
 parent membership dynamically. `PRIVATE` channels require explicit
-`ChannelMembership`; workspace managers do not implicitly read them.
+`ChannelMembership`. `SELECTED` workspace channels (see below) are visible only
+to their explicit members.
 Archived channels are excluded from non-manager lists and are hidden from
 non-managers on every channel operation. Workspace owners and project managers
 may read and archive or delete archived channels; they cannot update metadata
-or change channel membership after archival. Private channels still require
-explicit membership for reads, including for workspace managers.
+or change channel membership after archival.
+
+### Default system channels
+
+Every workspace is created with two system channels:
+
+| `systemKey` | Name | `postPolicy` |
+| --- | --- | --- |
+| `ANNOUNCEMENT` | `announcement` | `MANAGERS_ONLY` |
+| `GENERAL` | `general` | `ALL_MEMBERS` |
+
+Both carry `isSystem: true` and `isDefault: true`. Every workspace member is
+added to both channels automatically on every join path (direct add, invitation
+accept, join-request approval, SCIM provisioning, personal-workspace
+bootstrap). Removing a member removes all their channel memberships.
+
+System channels cannot be renamed, deleted, archived, or manually left:
+
+- Rename / archive / delete → 403 `DEFAULT_CHANNEL_PROTECTED`
+- Leave (RemoveMember on self) → 403 `SYSTEM_CHANNEL_PROTECTED`
+
+Posting policy enforcement on `MANAGERS_ONLY` channels: only the workspace
+`OWNER` and `PROJECT_MANAGER` may send, edit, or delete messages. All other
+roles receive 403 `CHANNEL_READ_ONLY`. The backfill script
+`scripts/backfill-default-channels.ts` creates the channels and adds all
+existing members for pre-existing workspaces; it is idempotent.
+
+### Channel visibility (`SELECTED`)
+
+`WORKSPACE`-type channels may be created with `visibility: SELECTED`. A
+`SELECTED` channel is visible and joinable only by its explicit members. Only
+the channel admin or workspace managers can add or remove members. Non-member
+requests return 404.
+
+### Channel response fields
+
+All channel list and detail responses include:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `systemKey` | `string \| null` | `ANNOUNCEMENT`, `GENERAL`, or `null` for custom channels |
+| `postPolicy` | `ALL_MEMBERS \| MANAGERS_ONLY` | Who may post |
+| `isSystem` | `boolean` | `true` for default system channels |
+| `isDefault` | `boolean` | Same as `isSystem` (kept for backward compat) |
+| `visibility` | `PUBLIC \| SELECTED` | Channel visibility |
+| `canPost` | `boolean` | Whether the authenticated caller may post (detail endpoint only) |
+
+### Routes
 
 | Method | Path | Contract |
 | --- | --- | --- |
-| POST | `/workspaces/{workspaceId}/channels` | Create `{type,name,description?,teamId?,departmentId?,projectId?}`; returns channel summary. Private creator receives `ADMIN`. |
-| GET | `/workspaces/{workspaceId}/channels?cursor=&limit=` | Stable cursor page `{items,nextCursor}` filtered by channel access. `memberCount` is an integer for private channels and `null` otherwise. |
-| GET | `/workspaces/{workspaceId}/channels/{channelId}` | Read an accessible channel summary; inaccessible channels return 404. |
-| PATCH | `/workspaces/{workspaceId}/channels/{channelId}` | Update `{name?,description?}`. |
-| POST | `/workspaces/{workspaceId}/channels/{channelId}/archive` | Archive channel. |
-| DELETE | `/workspaces/{workspaceId}/channels/{channelId}` | Soft-delete channel; workspace owner/project manager only. Deleted names are reusable. |
-| POST | `/workspaces/{workspaceId}/channels/{channelId}/members` | Private channel only; request `{userId}`; server assigns `MEMBER`. |
-| DELETE | `/workspaces/{workspaceId}/channels/{channelId}/members/{userId}` | Remove private-channel membership. |
+| POST | `/workspaces/{workspaceId}/channels` | Create `{type,name,description?,teamId?,departmentId?,projectId?,visibility?,memberIds?}`; returns channel summary. Private creator receives `ADMIN`; SELECTED creator receives `ADMIN` and listed `memberIds` receive `MEMBER`. |
+| GET | `/workspaces/{workspaceId}/channels?cursor=&limit=` | Stable cursor page `{items,nextCursor}` filtered by channel access; SELECTED channels excluded for non-members. `memberCount` is an integer for private/selected channels and `null` otherwise. |
+| GET | `/workspaces/{workspaceId}/channels/{channelId}` | Read accessible channel summary including `canPost`; inaccessible channels return 404. |
+| PATCH | `/workspaces/{workspaceId}/channels/{channelId}` | Update `{name?,description?}`; 403 for system channels. |
+| POST | `/workspaces/{workspaceId}/channels/{channelId}/archive` | Archive channel; 403 for system channels. |
+| DELETE | `/workspaces/{workspaceId}/channels/{channelId}` | Soft-delete; workspace owner/project manager only; 403 for system channels. |
+| POST | `/workspaces/{workspaceId}/channels/{channelId}/members` | Private or SELECTED channel only; `{userId}`; server assigns `MEMBER`. |
+| DELETE | `/workspaces/{workspaceId}/channels/{channelId}/members/{userId}` | Remove private/selected-channel membership; 403 for system channels. |
 
 Workspace owners and project managers manage channel lifecycle. Team leads may
 create/update/archive channels attached to their own active team; department
