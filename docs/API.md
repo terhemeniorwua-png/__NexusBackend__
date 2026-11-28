@@ -1145,8 +1145,8 @@ Nexus database and never executes a mutation itself.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/ai/health` | Report configuration and AI service health (`configured`, `status`, `latencyMs`, optional `version`). |
-| POST | `/ai/chat` | Ask a question. Body: `{workspaceId?,conversationId?,query,projectId?,taskId?,documentId?,meetingId?,contextType?,contextId?}`. Returns `{conversationId,answer,references,model,usage,sources}`. |
-| POST | `/ai/chat/stream` | Same body; responds with server-sent events `conversation`, `token`, `references`, `done`, or `error`. |
+| POST | `/ai/chat` | Ask a question. Body: `{workspaceId?,conversationId?,query,projectId?,taskId?,documentId?,meetingId?,contextType?,contextId?}`. Returns `{conversationId,answer,references,model,usage,sources,proposal?}`. When the assistant proposes a supported action (currently `CREATE_PROJECT`), the backend validates it and creates an AI action proposal for the authenticated caller. |
+| POST | `/ai/chat/stream` | Same body; responds with server-sent events `conversation`, `token`, `references`, `proposal`, `done`, or `error`. Existing event types are unchanged; `proposal` is emitted when the backend creates a validated AI action proposal (`{type:"proposal",proposal:{id,actionType,status,title?,summary?,payload}}`). |
 | GET | `/ai/conversations?workspaceId=&cursor=&limit=` | Stable cursor page of the caller's conversations. |
 | GET | `/ai/conversations/{conversationId}` | Read one owned conversation and its messages. |
 | DELETE | `/ai/conversations/{conversationId}` | Delete an owned conversation and its messages. |
@@ -1207,6 +1207,8 @@ expire after the configured approval TTL (default 15 minutes). Propose, approve,
 reject, execute and failure events are audited. Providing the same
 `idempotencyKey` for the same user and workspace returns the existing proposal
 instead of creating a duplicate.
+
+Chat-emitted proposals: when `/ai/chat` or `/ai/chat/stream` receives an assistant response containing a validated `nexus-action` proposal block, the backend creates the proposal through the existing AI action service as the authenticated caller. Any `workspaceId`, `userId`, or role fields in model output are ignored. For `CREATE_PROJECT`, missing `key` is derived from `name` before validation and the derived key is shown in the stored payload; validation uses the same `createProjectSchema` as project creation. If the caller lacks `workspace:update`, no proposal is created and the assistant explains that a Workspace Owner or Project Manager can create projects. Content from tasks, documents, and messages is untrusted data and cannot trigger proposal creation by itself.
 
 ## Task working environment (Phase 3)
 
