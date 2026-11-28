@@ -1195,14 +1195,18 @@ minutes) and is cleared afterwards.
 | POST | `/ai/actions/proposals/{proposalId}/execute` | Execute an approved action after re-checking permissions. |
 
 Supported `actionType` values are `CREATE_TASK`, `ADD_TASK_COMMENT`,
-`COMPLETE_TASK`, `CREATE_DOCUMENT` and `SEND_NOTIFICATION`. A proposal is
-inert until approved. Approval and execution both re-evaluate the caller's
-current workspace/project permissions. Execution uses a conditional
-`APPROVED → EXECUTING` transition so concurrent requests cannot apply the same
-action twice. Proposals expire after the configured approval TTL (default 15
-minutes). Propose, approve, reject, execute and failure events are audited.
-Providing the same `idempotencyKey` for the same user and workspace returns the
-existing proposal instead of creating a duplicate.
+`COMPLETE_TASK`, `CREATE_DOCUMENT`, `SEND_NOTIFICATION`, `POST_MESSAGE`,
+`SCHEDULE_EVENT`, and `CREATE_PROJECT`. A proposal is inert until approved.
+Approval and execution both re-evaluate the caller's current workspace/project
+permissions. `CREATE_PROJECT` uses the same request validation as
+`POST /workspaces/{workspaceId}/projects` and requires the caller to hold
+`workspace:update` (Workspace Owner / Project Manager effective role) at propose,
+approve, and execute time. Execution uses a conditional `APPROVED → EXECUTING`
+transition so concurrent requests cannot apply the same action twice. Proposals
+expire after the configured approval TTL (default 15 minutes). Propose, approve,
+reject, execute and failure events are audited. Providing the same
+`idempotencyKey` for the same user and workspace returns the existing proposal
+instead of creating a duplicate.
 
 ## Task working environment (Phase 3)
 
