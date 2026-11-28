@@ -1,10 +1,15 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
+import {
+  ensureDefaultChannels,
+  ensureSystemChannelMembership,
+} from '../channels/default-channels';
 
 type WorkspaceTransaction = Prisma.TransactionClient | PrismaClient;
 
 /**
  * Ensures each activated account has exactly one private personal workspace.
  * Existing individual workspaces are adopted instead of duplicating them.
+ * Both system channels are created and the owner is added to them.
  */
 export async function ensurePersonalWorkspace(
   tx: WorkspaceTransaction,
@@ -17,6 +22,8 @@ export async function ensurePersonalWorkspace(
 
   if (existing) {
     await ensureOwnerMembership(tx, existing.id, user.id);
+    await ensureDefaultChannels(tx as Prisma.TransactionClient, existing.id, user.id);
+    await ensureSystemChannelMembership(tx as Prisma.TransactionClient, existing.id, user.id);
     return existing;
   }
 
@@ -33,6 +40,8 @@ export async function ensurePersonalWorkspace(
     });
 
     await ensureOwnerMembership(tx, existingIndividual.id, user.id);
+    await ensureDefaultChannels(tx as Prisma.TransactionClient, existingIndividual.id, user.id);
+    await ensureSystemChannelMembership(tx as Prisma.TransactionClient, existingIndividual.id, user.id);
 
     return existingIndividual;
   }
@@ -49,6 +58,9 @@ export async function ensurePersonalWorkspace(
     },
     select: { id: true },
   });
+
+  await ensureDefaultChannels(tx as Prisma.TransactionClient, workspace.id, user.id);
+  await ensureSystemChannelMembership(tx as Prisma.TransactionClient, workspace.id, user.id);
 
   return workspace;
 }
