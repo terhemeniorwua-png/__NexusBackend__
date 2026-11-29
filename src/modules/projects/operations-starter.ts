@@ -83,6 +83,38 @@ export const OPS_TASK_TEMPLATES = [
       ],
     },
   },
+  {
+    name: 'Weekly report',
+    description: 'Recurring weekly operations status report.',
+    data: {
+      version: 1 as const,
+      title: 'Weekly ops report',
+      priority: 'LOW',
+      labels: ['report'],
+      recurrence: { frequency: 'WEEKLY' as const, interval: 1 },
+      subtasks: [
+        { title: 'Collect status from team' },
+        { title: 'Summarise blockers' },
+        { title: 'Distribute report' },
+      ],
+    },
+  },
+  {
+    name: 'Monthly review',
+    description: 'Recurring monthly operations review meeting.',
+    data: {
+      version: 1 as const,
+      title: 'Monthly ops review',
+      priority: 'MEDIUM',
+      labels: ['review'],
+      recurrence: { frequency: 'MONTHLY' as const, interval: 1 },
+      subtasks: [
+        { title: 'Prepare metrics' },
+        { title: 'Run review meeting' },
+        { title: 'Action items logged' },
+      ],
+    },
+  },
 ] as const;
 
 /** Build the three automation definitions. All seeded as disabled. */

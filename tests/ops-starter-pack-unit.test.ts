@@ -36,16 +36,29 @@ describe('operations-starter seed data', () => {
     }
   });
 
-  test('there are exactly 2 task templates with unique names', () => {
-    assert.equal(OPS_TASK_TEMPLATES.length, 2);
+  test('there are exactly 4 task templates with unique names', () => {
+    assert.equal(OPS_TASK_TEMPLATES.length, 4);
     const names = new Set(OPS_TASK_TEMPLATES.map((t) => t.name));
-    assert.equal(names.size, 2);
+    assert.equal(names.size, 4);
   });
 
   test('every task template blueprint has version:1', () => {
     for (const tpl of OPS_TASK_TEMPLATES) {
       assert.equal(tpl.data.version, 1);
     }
+  });
+
+  test('Weekly report template has recurrence WEEKLY interval 1', () => {
+    const tpl = OPS_TASK_TEMPLATES.find((t) => t.name === 'Weekly report');
+    assert.ok(tpl, 'Weekly report template exists');
+    assert.equal((tpl?.data as { recurrence?: { frequency: string; interval: number } }).recurrence?.frequency, 'WEEKLY');
+    assert.equal((tpl?.data as { recurrence?: { frequency: string; interval: number } }).recurrence?.interval, 1);
+  });
+
+  test('Monthly review template has recurrence MONTHLY interval 1', () => {
+    const tpl = OPS_TASK_TEMPLATES.find((t) => t.name === 'Monthly review');
+    assert.ok(tpl, 'Monthly review template exists');
+    assert.equal((tpl?.data as { recurrence?: { frequency: string; interval: number } }).recurrence?.frequency, 'MONTHLY');
   });
 
   test('buildOpsAutomations returns exactly 3 automations', () => {

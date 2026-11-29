@@ -628,6 +628,22 @@ export function createTaskAdvancedService(prisma: PrismaClient = getPrismaClient
             await tx.taskCustomFieldValue.createMany({ data: valid.map((v) => ({ taskId: task.id, fieldId: v.fieldId, value: (v.value ?? null) as Prisma.InputJsonValue })), skipDuplicates: true });
           }
         }
+        // If the blueprint includes a recurrence spec, create a TaskRecurrenceRule.
+        // This is additive — existing templates without a recurrence field are unaffected.
+        if (data.recurrence && typeof data.recurrence === 'object') {
+          const rec = data.recurrence as { frequency: string; interval?: number };
+          if (typeof rec.frequency === 'string') {
+            const from = task.dueDate ?? new Date();
+            await tx.taskRecurrenceRule.create({
+              data: {
+                taskId: task.id,
+                frequency: rec.frequency as 'DAILY' | 'WEEKLY' | 'MONTHLY',
+                interval: typeof rec.interval === 'number' ? rec.interval : 1,
+                nextRunAt: from,
+              },
+            });
+          }
+        }
         await recordAuditEvent(tx, { workspaceId: input.workspaceId, actorId: input.userId, action: 'task.created_from_template', targetType: 'Task', targetId: task.id, metadata: { projectId: project.id, templateId: tpl.id, key: task.key }, ...context });
         return task;
       });

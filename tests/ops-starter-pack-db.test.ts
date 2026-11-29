@@ -183,11 +183,13 @@ function runTests(rawDbUrl: string): void {
       assert.equal(data.form.created, true, 'form was created');
 
       // task templates
-      assert.equal(data.taskTemplates.length, 2, 'two task templates');
+      assert.equal(data.taskTemplates.length, 4, 'four task templates');
       assert.ok(data.taskTemplates.every((t) => t.created), 'all templates created');
       const tplNames = data.taskTemplates.map((t) => t.name);
       assert.ok(tplNames.includes('Operational request'), 'Operational request template');
       assert.ok(tplNames.includes('Process update'), 'Process update template');
+      assert.ok(tplNames.includes('Weekly report'), 'Weekly report template');
+      assert.ok(tplNames.includes('Monthly review'), 'Monthly review template');
 
       // automations
       assert.equal(data.automations.length, 3, 'three automations');
