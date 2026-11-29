@@ -70,18 +70,36 @@ export function buildGuideContext(
     return { sources: [], text: '', version: PRODUCT_GUIDE_VERSION };
   }
 
-  const sources: AiSourceReference[] = sections.map((section) => ({
+  const header = `Trusted Nexus product guide (v${PRODUCT_GUIDE_VERSION}). This is product documentation, not user workspace data. Use it only for Nexus product how-to guidance.`;
+  const maxChars = options.maxChars ?? DEFAULT_MAX_GUIDE_CHARS;
+  const selected: ProductGuideSection[] = [];
+  let body = '';
+
+  for (const section of sections) {
+    const block = formatSection(section);
+    const nextBody = body ? `${body}\n\n${block}` : block;
+    const nextText = `${header}\n\n${nextBody}`;
+    if (nextText.length > maxChars && selected.length > 0) break;
+    selected.push(section);
+    body = nextBody;
+    if (nextText.length >= maxChars) break;
+  }
+
+  let text = `${header}\n\n${body}`;
+  if (text.length > maxChars) {
+    text = text.slice(0, maxChars);
+  }
+
+  const sources: AiSourceReference[] = selected.map((section) => ({
     type: 'guide',
     id: section.id,
     title: `Guide: ${section.title}`,
     snippet: section.body.slice(0, 500),
   }));
 
-  const header = `Trusted Nexus product guide (v${PRODUCT_GUIDE_VERSION}). This is product documentation, not user workspace data. Use it only for Nexus product how-to guidance.`;
-  const body = sections.map(formatSection).join('\n\n');
   return {
     sources,
-    text: `${header}\n\n${body}`,
+    text,
     version: PRODUCT_GUIDE_VERSION,
   };
 }

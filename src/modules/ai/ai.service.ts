@@ -24,6 +24,7 @@ import {
 import { createTaskService } from '../tasks/task.service';
 import { createSearchService } from '../search/search.service';
 import type { RequestContext } from '../auth/auth.types';
+import type { CreateProjectInput } from '../projects/project.schemas';
 import { createAiContextService } from './ai-context.service';
 import { createAiUsageService } from './ai-usage.service';
 import { createAiActionService } from './ai-action.service';
@@ -357,14 +358,12 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
     payload: Record<string, unknown>,
   ): Record<string, unknown> {
     // Never trust identity/scope fields from model output.
-    const {
-      workspaceId: _workspaceId,
-      userId: _userId,
-      role: _role,
-      organizationRole: _organizationRole,
-      actorId: _actorId,
-      ...rest
-    } = payload as Record<string, unknown>;
+    const rest: Record<string, unknown> = { ...payload };
+    delete rest.workspaceId;
+    delete rest.userId;
+    delete rest.role;
+    delete rest.organizationRole;
+    delete rest.actorId;
 
     if (actionType === 'CREATE_PROJECT') {
       const name = typeof rest.name === 'string' ? rest.name.trim() : '';
@@ -425,11 +424,11 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
           workspaceId: input.workspaceId,
           conversationId: input.conversationId,
           actionType: 'CREATE_PROJECT',
-          payload: payload as any,
+          payload: payload as unknown as CreateProjectInput,
           title:
             typeof proposal.title === 'string' && proposal.title.trim()
               ? proposal.title.trim().slice(0, 200)
-              : `Create project: ${typeof (payload as any).name === 'string' ? String((payload as any).name).slice(0, 120) : 'New project'}`,
+              : `Create project: ${typeof payload.name === 'string' ? payload.name.slice(0, 120) : 'New project'}`,
           summary:
             typeof proposal.summary === 'string' && proposal.summary.trim()
               ? proposal.summary.trim().slice(0, 2000)
@@ -454,7 +453,11 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
       };
     } catch (error) {
       if (error instanceof AppError) {
-        if (error.code === 'INSUFFICIENT_ROLE' || error.code === 'FORBIDDEN' || error.status === 403) {
+        if (
+          error.code === 'INSUFFICIENT_ROLE' ||
+          error.code === 'FORBIDDEN' ||
+          error.statusCode === 403
+        ) {
           const explanation =
             'I cannot create a project for you because your workspace role does not allow project creation. ' +
             'A Workspace Owner or Project Manager can create projects.';
@@ -1411,7 +1414,6 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
           requestContext: {
             ip: meta.ip,
             userAgent: meta.userAgent,
-            requestId: meta.requestId,
           },
         });
 
@@ -1483,7 +1485,6 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
       yield { type: 'conversation', conversationId: conversation.id };
 
       let content = '';
-      let visibleContent = '';
       let proposalBuffer = '';
       let inProposalFence = false;
       let finalResponse: AiChatResponse | null = null;
@@ -1491,7 +1492,6 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
 
       const flushVisible = (text: string) => {
         if (!text) return null;
-        visibleContent += text;
         return { type: 'token' as const, content: text };
       };
 
@@ -1578,7 +1578,6 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
           requestContext: {
             ip: meta.ip,
             userAgent: meta.userAgent,
-            requestId: meta.requestId,
           },
         });
 
