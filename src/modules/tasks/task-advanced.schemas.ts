@@ -189,6 +189,14 @@ const taskTemplateDataSchema = z
     dueDate: z.string().datetime({ offset: true }).nullable().optional(),
     customFieldValues: z.array(z.object({ fieldId: uuid, value: z.unknown().nullable().optional() }).strict()).max(200).optional(),
     subtasks: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+    /** Optional recurrence rule seeded when a task is instantiated from this template. */
+    recurrence: z
+      .object({
+        frequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']),
+        interval: z.number().int().min(1).max(365).optional().default(1),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .superRefine((val, ctx) => {

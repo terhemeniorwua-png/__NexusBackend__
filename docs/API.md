@@ -1010,6 +1010,42 @@ access and does not change visibility, membership or project permissions.
 Existing clients that omit `type` receive `GENERAL` and keep their current
 behavior.
 
+### Operations starter pack
+
+`POST /api/v1/workspaces/{workspaceId}/projects/{projectId}/starter-packs/operations`
+
+Opt-in action that seeds a standard set of resources into an `OPERATIONS` project. The caller must hold `UpdateWorkspace` permission (workspace owner or project manager) and `project.update` permission on the project. The project must exist in the workspace (404 otherwise), must not be archived (409 `PROJECT_ARCHIVED`), and must be type `OPERATIONS` (409 `PROJECT_TYPE_MISMATCH`).
+
+The operation is idempotent: existing rows are detected by name/title/project-key prefix and returned with `created: false` without being modified. No new column is added to any table.
+
+**What is seeded:**
+
+| Resource | Name / description |
+| --- | --- |
+| Form (DRAFT) | `{projectName} - Operations request` with five fields: Requester name (TEXT, required), Request type (SELECT: General / Access / Purchase / Incident), Priority (SELECT: Low / Medium / High / Urgent), Details (TEXTAREA, required), Needed by (DATE) |
+| Task template | `Operational request` — standard triage/assign/resolve subtasks |
+| Task template | `Process update` — draft/approve/communicate subtasks |
+| Automation (disabled) | `[KEY] Overdue alert` — `EVENT_TASK_DUE_DATE_PASSED` → `SEND_NOTIFICATION` to caller, condition `{projectId}` |
+| Automation (disabled) | `[KEY] Request intake` — `EVENT_FORM_SUBMITTED` → `CREATE_TASK` in this project, condition `{formId}` |
+| Automation (disabled) | `[KEY] Status change alert` — `EVENT_TASK_STATUS_CHANGED` → `SEND_NOTIFICATION` to caller, condition `{projectId}` |
+
+The form starts as `DRAFT`; publish it separately when ready to accept responses. Automations start disabled; enable each one when the workspace has the required integration or recipients configured.
+
+**Response `200`:**
+
+```json
+{
+  "success": true,
+  "data": {
+    "form":          { "id": "...", "name": "...", "created": true },
+    "taskTemplates": [{ "id": "...", "name": "...", "created": true }, ...],
+    "automations":   [{ "id": "...", "name": "...", "created": true }, ...]
+  }
+}
+```
+
+**Errors:** `401` unauthenticated · `403` insufficient workspace or project permission · `404` project not found in workspace · `409 PROJECT_ARCHIVED` · `409 PROJECT_TYPE_MISMATCH`.
+
 ### Project roles and permission catalog
 
 Project roles: `PROJECT_MANAGER`, `MEMBER`, `COLLABORATOR`, `VIEWER`.
@@ -1292,6 +1328,24 @@ Tasks may include: `weight` (positive integer, default 1), `requiresApproval` (b
 **Migration (Phase 3, not applied to production by this change):** `20261115120000_task_workspace_approval_submission_flow` adds earlier additive task columns/relations. Apply only in a controlled environment after verification.
 
 **Migration (Phase 4D, additive, local dev applied after verification; not applied to production):** `20261116180000_task_subtask_weight` adds `Task.weight INTEGER NOT NULL DEFAULT 1`. Production steps (ordered): 1) backup DB and verify migration state/order (including prior unapplied Phase 3/4A/4B/4C as applicable), 2) deploy code containing migration, 3) in a controlled maintenance window run `npx prisma migrate deploy` (or apply reviewed SQL in order) in staging then production after verification, 4) run `prisma generate` in build, restart, and smoke-test subtask weight create/update permissions/validation and weighted progress (approved-only, no-subtasks 0%, equal-weights parity). **Never `prisma migrate deploy` outside controlled rollout; never reset; never mutate applied migrations; never touch production outside this process.**
+
+### Task recurrence
+
+A recurring task automatically clones itself on a schedule. The rule is stored in `TaskRecurrenceRule` (one row per task, identified by `taskId UNIQUE`).
+
+**Rule fields:** `frequency` (`DAILY` | `WEEKLY` | `MONTHLY`), `interval` (1–365, default 1), `daysOfWeek` (array of 0–6, used for `WEEKLY`), `dayOfMonth` (1–31, used for `MONTHLY`), `endsAt` (ISO timestamp or null), `maxOccurrences` (1–1 000 or null), `active` (boolean, default true), `nextRunAt` (computed or overridable), `occurrenceCount` (read-only counter).
+
+**Routes** mounted under `/api/v1/workspaces/{workspaceId}/projects/{projectId}/tasks/{taskId}/recurrence`:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| PUT | `/` | Create or replace the recurrence rule for a task. Body: `{ frequency, interval?, daysOfWeek?, dayOfMonth?, endsAt?, maxOccurrences?, nextRunAt?, active? }`. Requires `task.update` permission and a writable project. Returns the saved rule. |
+| DELETE | `/` | Remove the recurrence rule. The source task and its previously generated instances are kept. |
+| POST | `/trigger` | Manually generate the next recurrence instance now (useful for testing). Returns `{ task }` with the new task, or errors with `400 RECURRENCE_INACTIVE` / `400 RECURRENCE_COMPLETE`. |
+
+**Worker behaviour:** a background worker polls every 60 seconds for rules where `nextRunAt <= now && active = true`. For each due rule it clones the source task (copying title, description, priority, labels, category, assignees, and checklist items), increments `occurrenceCount`, advances `nextRunAt`, and deactivates the rule when `maxOccurrences` is reached or `endsAt` has passed. The clone sets `recurrenceSourceId` to the original task ID. The source task itself is never modified.
+
+**Task templates and recurrence:** task templates (`TaskTemplate`) store a blueprint in a versioned JSON `data` field (version 1, max 64 KB). They do not automatically create a `TaskRecurrenceRule`; apply a rule separately after instantiating a task from a template via `POST /task-templates/{templateId}/create-task`.
 
 ### Task work documents (Phase 4A)
 

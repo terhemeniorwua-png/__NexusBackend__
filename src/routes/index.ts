@@ -41,6 +41,7 @@ import { createTaskRouter, createMyTasksRouter } from '../modules/tasks/task.rou
 import { createCustomFieldRouter } from '../modules/tasks/custom-field.routes';
 import { createSavedViewRouter } from '../modules/tasks/saved-view.routes';
 import { createTaskTemplateRouter } from '../modules/tasks/task-template.routes';
+import { createStarterPackRouter } from '../modules/projects/starter-pack.routes';
 import { createProjectTemplateRouter } from '../modules/projects/project-template.routes';
 import { createTaskWorkDocumentRouter } from '../modules/task-work-documents/task-work-document.routes';
 import { createTaskBlockerRouter } from '../modules/task-blockers/task-blocker.routes';
@@ -138,6 +139,7 @@ export function createApiRouter({
   router.use('/workspaces/:workspaceId/projects/:projectId/custom-fields', createCustomFieldRouter({ config }));
   router.use('/workspaces/:workspaceId/projects/:projectId/task-views', createSavedViewRouter({ config }));
   router.use('/workspaces/:workspaceId/projects/:projectId/task-templates', createTaskTemplateRouter({ config }));
+  router.use('/workspaces/:workspaceId/projects/:projectId/starter-packs', createStarterPackRouter({ config }));
   router.use('/workspaces/:workspaceId/project-templates', createProjectTemplateRouter({ config }));
   router.use(
     '/workspaces/:workspaceId/projects/:projectId/tasks/:taskId/work-documents',
