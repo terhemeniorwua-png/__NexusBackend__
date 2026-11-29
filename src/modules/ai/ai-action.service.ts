@@ -23,6 +23,8 @@ import type { RequestContext } from '../auth/auth.types';
 import { createDocumentService } from '../documents/document.service';
 import { createTaskService } from '../tasks/task.service';
 import type { CreateTaskInput } from '../tasks/task.schemas';
+import { createProjectService } from '../projects/project.service';
+import type { CreateProjectInput } from '../projects/project.schemas';
 import type { AiActionProposalBody, AiActionTypeValue } from './ai.schemas';
 import { validateActionPayload } from './ai.schemas';
 
@@ -42,6 +44,7 @@ export interface AiActionServiceDependencies {
   documentService?: ReturnType<typeof createDocumentService>;
   messageService?: ReturnType<typeof createMessageService>;
   calendarService?: ReturnType<typeof createCalendarService>;
+  projectService?: ReturnType<typeof createProjectService>;
   logger?: Logger;
   now?: () => Date;
 }
@@ -89,6 +92,7 @@ export function createAiActionService(
   const documentService = dependencies.documentService ?? createDocumentService(prisma);
   const messageService = dependencies.messageService ?? createMessageService(prisma);
   const calendarService = dependencies.calendarService ?? createCalendarService(prisma);
+  const projectService = dependencies.projectService ?? createProjectService(prisma);
 
   async function checkActionPermission(
     userId: string,
@@ -188,6 +192,15 @@ export function createAiActionService(
           capability: ProjectCapability.ViewProject,
         });
       }
+      return;
+    }
+
+    if (actionType === 'CREATE_PROJECT') {
+      await requireWorkspaceAccess(prisma, {
+        userId,
+        workspaceId,
+        capability: WorkspaceCapability.UpdateWorkspace,
+      });
       return;
     }
   }
@@ -362,6 +375,19 @@ export function createAiActionService(
           ...(eventInput.inviteeIds ? { inviteeIds: eventInput.inviteeIds } : {}),
         });
         return { eventId: event.id, title: event.title };
+      }
+
+      case 'CREATE_PROJECT': {
+        const projectInput = validated.data as unknown as CreateProjectInput;
+        const project = await projectService.create(
+          {
+            userId: proposal.userId,
+            workspaceId: proposal.workspaceId,
+            ...projectInput,
+          },
+          context,
+        );
+        return { projectId: project.id, key: project.key, name: project.name };
       }
 
       default:

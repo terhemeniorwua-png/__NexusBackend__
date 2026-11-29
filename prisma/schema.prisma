@@ -2956,6 +2956,7 @@ enum AiActionType {
   SEND_NOTIFICATION
   POST_MESSAGE
   SCHEDULE_EVENT
+  CREATE_PROJECT
 }
 
 enum AiActionStatus {

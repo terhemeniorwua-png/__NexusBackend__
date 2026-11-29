@@ -10,6 +10,7 @@ import {
 } from '../authorization';
 import { projectVisibleToUser } from '../projects/project-visibility';
 import type { AiSourceReference } from '../../services/providers/ai';
+import { buildGuideContext } from './guide/guide-retrieval';
 
 /**
  * Authorised AI context preparation (Phase 21).
@@ -430,10 +431,28 @@ export function createAiContextService(
         }
       }
 
+      const guide = input.query
+        ? buildGuideContext(input.query, { maxChars: Math.min(3000, config.aiMaxContextChars) })
+        : { sources: [], text: '', version: '' };
+
+      const guideSources = guide.sources.slice(0, 3);
+      const remainingSlots = Math.max(0, MAX_SOURCES - guideSources.length);
+      const userSources = sources.slice(0, remainingSlots);
+      const mergedSources = [...guideSources, ...userSources];
+
+      const userText = renderContext(userSources, config.aiMaxContextChars);
+      const guideBlock = guide.text
+        ? `## Trusted Nexus product documentation\n${guide.text}\n\n## Authorised workspace data\n`
+        : '';
+      let text = `${guideBlock}${userText}`.trim();
+      if (text.length > config.aiMaxContextChars) {
+        text = text.slice(0, config.aiMaxContextChars);
+      }
+
       return {
         workspaceId: access.workspace.id,
-        sources,
-        text: renderContext(sources, config.aiMaxContextChars),
+        sources: mergedSources,
+        text,
       };
     },
   };
