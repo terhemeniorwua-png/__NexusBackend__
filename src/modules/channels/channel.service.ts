@@ -254,8 +254,18 @@ export function createChannelService(prisma: PrismaClient = getPrismaClient()) {
     },
 
     async removeMember(i: Input & { channelId: string; memberUserId: string }, ctx: RequestContext) {
+      // Check system-channel self-removal before the policy runs, because the
+      // policy blocks non-managers on PUBLIC workspace channels (RemoveMember is
+      // a manage capability) before they reach any isSystem guard.
+      if (i.memberUserId === i.userId) {
+        const ch = await prisma.channel.findFirst({ where: { id: i.channelId, workspaceId: i.workspaceId, deletedAt: null }, select: { isSystem: true } });
+        if (ch?.isSystem) {
+          throw new AppError(403, 'SYSTEM_CHANNEL_PROTECTED', 'System channels cannot be left manually');
+        }
+      }
       const { channel } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.RemoveMember });
-      // System channels cannot be left (self-removal) by any member.
+      // Also block system-channel self-removal attempted by managers (managers pass the
+      // policy manageCaps check; catch them here).
       if (channel.isSystem && i.memberUserId === i.userId) {
         throw new AppError(403, 'SYSTEM_CHANNEL_PROTECTED', 'System channels cannot be left manually');
       }
