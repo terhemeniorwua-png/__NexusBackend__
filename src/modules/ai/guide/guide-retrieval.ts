@@ -1,5 +1,6 @@
 import type { AiSourceReference } from '../../../services/providers/ai';
 import { PRODUCT_GUIDE_SECTIONS, PRODUCT_GUIDE_VERSION, type ProductGuideSection } from './product-guide';
+import { AI_PRODUCT_NAME } from '../ai-brand';
 
 export interface GuideContext {
   sources: AiSourceReference[];
@@ -70,7 +71,7 @@ export function buildGuideContext(
     return { sources: [], text: '', version: PRODUCT_GUIDE_VERSION };
   }
 
-  const header = `Trusted Nexus product guide (v${PRODUCT_GUIDE_VERSION}). This is product documentation, not user workspace data. Use it only for Nexus product how-to guidance.`;
+  const header = `Trusted ${AI_PRODUCT_NAME} product guide (v${PRODUCT_GUIDE_VERSION}). This is product documentation, not user workspace data. Use it only for ${AI_PRODUCT_NAME} product how-to guidance.`;
   const maxChars = options.maxChars ?? DEFAULT_MAX_GUIDE_CHARS;
   const selected: ProductGuideSection[] = [];
   let body = '';
