@@ -225,9 +225,10 @@ function runTests(rawDbUrl: string): void {
     assert.equal(first.status, 'EXECUTED');
     assert.equal((first.executionResult as Record<string, unknown>)?.key, key);
 
-    const second = await actions.execute(owner.id, proposal.id);
-    assert.equal(second.status, 'EXECUTED');
-    assert.equal((second.executionResult as Record<string, unknown>)?.projectId, (first.executionResult as Record<string, unknown>)?.projectId);
+    await assert.rejects(
+      () => actions.execute(owner.id, proposal.id),
+      (err: unknown) => err instanceof AppError && err.code === 'AI_ACTION_NOT_APPROVED',
+    );
 
     const projects = await database.prisma.project.findMany({ where: { workspaceId, key } });
     assert.equal(projects.length, 1);
@@ -415,5 +416,31 @@ function runTests(rawDbUrl: string): void {
     assert.ok(actionsLogged.includes('ai.action_proposed'));
     assert.ok(actionsLogged.includes('ai.action_approved'));
     assert.ok(actionsLogged.includes('ai.action_executed'));
+  });
+
+  test('POST /ai/chat non-streaming returns additive proposals array for CREATE_PROJECT', async () => {
+    const config = aiConfig();
+    const key = `CHAT${Date.now() % 10000}`;
+    const response =
+      `I can propose that project.\n\`\`\`nexus-action\n{"actionType":"CREATE_PROJECT","payload":{"name":"Chat Project","key":"${key}","description":"From chat"}}\n\`\`\``;
+    const service = createAiService(config, { prisma: database.prisma, client: createStubClient(response) });
+
+    const result = await service.chat({
+      userId: owner.id,
+      workspaceId,
+      query: 'Please create a project called Chat Project',
+    });
+
+    const proposals = (result as unknown as { proposals?: Array<Record<string, unknown>> }).proposals;
+    assert.ok(Array.isArray(proposals), 'expected proposals array');
+    assert.equal(proposals.length, 1);
+    const p = proposals[0]!;
+    assert.equal(p.actionType, 'CREATE_PROJECT');
+    assert.equal(typeof p.id, 'string');
+    assert.equal(p.status, 'PROPOSED');
+    assert.equal(typeof p.expiresAt, 'string');
+    assert.ok(p.summary === null || typeof p.summary === 'string');
+    assert.equal((p.payload as Record<string, unknown>).key, key);
+    assert.ok(!String((result as { answer: string }).answer).includes('nexus-action'));
   });
 }

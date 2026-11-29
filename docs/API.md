@@ -1145,8 +1145,8 @@ Nexus database and never executes a mutation itself.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/ai/health` | Report configuration and AI service health (`configured`, `status`, `latencyMs`, optional `version`). |
-| POST | `/ai/chat` | Ask a question. Body: `{workspaceId?,conversationId?,query,projectId?,taskId?,documentId?,meetingId?,contextType?,contextId?}`. Returns `{conversationId,answer,references,model,usage,sources,proposal?}`. When the assistant proposes a supported action (currently `CREATE_PROJECT`), the backend validates it and creates an AI action proposal for the authenticated caller. |
-| POST | `/ai/chat/stream` | Same body; responds with server-sent events `conversation`, `token`, `references`, `proposal`, `done`, or `error`. Existing event types are unchanged; `proposal` is emitted when the backend creates a validated AI action proposal (`{type:"proposal",proposal:{id,actionType,status,title?,summary?,payload}}`). |
+| POST | `/ai/chat` | Ask a question. Body: `{workspaceId?,conversationId?,query,projectId?,taskId?,documentId?,meetingId?,contextType?,contextId?}`. Returns `{conversationId,answer,references,model,usage,sources,proposal?,proposals?}`. When the assistant proposes a supported action (currently `CREATE_PROJECT`), the backend validates it and creates an AI action proposal for the authenticated caller. Additive `proposals` is an array of `{id,actionType,summary,payload,status,expiresAt}` when proposals were created. |
+| POST | `/ai/chat/stream` | Same body; responds with server-sent events `conversation`, `token`, `references`, `proposal`, `done`, or `error`. Existing event types are unchanged; `proposal` is emitted when the backend creates a validated AI action proposal (`{type:"proposal",proposal:{id,actionType,status,title?,summary?,payload,expiresAt}}`). |
 | GET | `/ai/conversations?workspaceId=&cursor=&limit=` | Stable cursor page of the caller's conversations. |
 | GET | `/ai/conversations/{conversationId}` | Read one owned conversation and its messages. |
 | DELETE | `/ai/conversations/{conversationId}` | Delete an owned conversation and its messages. |

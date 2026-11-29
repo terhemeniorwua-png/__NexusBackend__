@@ -658,9 +658,6 @@ export function createAiActionService(
     async execute(userId: string, proposalId: string, context: RequestContext = {}) {
       const proposal = await findOwnedProposal(userId, proposalId);
 
-      if (proposal.status === 'EXECUTED') {
-        return proposalSummary(proposal);
-      }
       if (proposal.status !== 'APPROVED') {
         throw new AppError(
           409,

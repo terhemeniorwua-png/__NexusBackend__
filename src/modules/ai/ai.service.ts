@@ -84,6 +84,7 @@ export type AiProposalEvent = {
     title?: string | null;
     summary?: string | null;
     payload: unknown;
+    expiresAt: string;
   };
 };
 
@@ -448,6 +449,7 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
             title: created.title,
             summary: created.summary,
             payload: created.payload,
+            expiresAt: created.expiresAt,
           },
         },
       };
@@ -1439,6 +1441,19 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
           tokens: cleanedResponse.usage.totalTokens,
         });
 
+        const proposals = handled.proposalEvent
+          ? [
+              {
+                id: handled.proposalEvent.proposal.id,
+                actionType: handled.proposalEvent.proposal.actionType,
+                summary: handled.proposalEvent.proposal.summary ?? null,
+                payload: handled.proposalEvent.proposal.payload,
+                status: handled.proposalEvent.proposal.status,
+                expiresAt: handled.proposalEvent.proposal.expiresAt,
+              },
+            ]
+          : [];
+
         return {
           conversationId: conversation.id,
           answer: cleanedResponse.content,
@@ -1447,6 +1462,7 @@ export function createAiService(config: AppConfig, dependencies: AiServiceDepend
           usage: cleanedResponse.usage,
           sources: context.sources,
           ...(handled.proposalEvent ? { proposal: handled.proposalEvent.proposal } : {}),
+          ...(proposals.length > 0 ? { proposals } : {}),
         };
       } catch (error) {
         const code =
