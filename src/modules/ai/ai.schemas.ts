@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createProjectSchema } from '../projects/project.schemas';
 
 const uuid = z.string().uuid();
 const dateInput = z.string().datetime({ offset: true });
@@ -297,9 +298,13 @@ export const aiActionTypeSchema = z.enum([
   'SEND_NOTIFICATION',
   'POST_MESSAGE',
   'SCHEDULE_EVENT',
+  'CREATE_PROJECT',
 ]);
 
 export type AiActionTypeValue = z.infer<typeof aiActionTypeSchema>;
+
+// Same schema used by POST /workspaces/:workspaceId/projects.
+const createProjectPayloadSchema = createProjectSchema;
 
 const actionPayloadSchemas = {
   CREATE_TASK: createTaskPayloadSchema,
@@ -309,6 +314,7 @@ const actionPayloadSchemas = {
   SEND_NOTIFICATION: sendNotificationPayloadSchema,
   POST_MESSAGE: postMessagePayloadSchema,
   SCHEDULE_EVENT: scheduleEventPayloadSchema,
+  CREATE_PROJECT: createProjectPayloadSchema,
 } as const;
 
 export type AiActionPayload = z.infer<
@@ -364,6 +370,9 @@ export const aiActionProposalSchema = z.discriminatedUnion('actionType', [
     .strict(),
   proposalBase
     .extend({ actionType: z.literal('SCHEDULE_EVENT'), payload: scheduleEventPayloadSchema })
+    .strict(),
+  proposalBase
+    .extend({ actionType: z.literal('CREATE_PROJECT'), payload: createProjectPayloadSchema })
     .strict(),
 ]);
 
