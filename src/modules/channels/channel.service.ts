@@ -1,4 +1,4 @@
-import type { Channel, ChannelType, ChannelVisibility, PrismaClient } from '@prisma/client';
+import type { Channel, ChannelType, ChannelVisibility, PrismaClient, WorkspaceRole } from '@prisma/client';
 import { getPrismaClient } from '../../db/prisma';
 import { ChannelAuditAction, recordAuditEvent } from '../../services/audit';
 import { createNotification } from '../../services/notifications';
@@ -24,7 +24,13 @@ type CreateInput = Input & {
 
 const shape = { _count: { select: { memberships: true } } } as const;
 
-function summary(row: Channel & { _count: { memberships: number } }) {
+function summary(
+  row: Channel & { _count: { memberships: number } },
+  workspaceRole: WorkspaceRole | string,
+) {
+  const canPost =
+    row.postPolicy === 'ALL_MEMBERS' ||
+    ['OWNER', 'PROJECT_MANAGER'].includes(workspaceRole as string);
   return {
     id: row.id,
     workspaceId: row.workspaceId,
@@ -43,18 +49,8 @@ function summary(row: Channel & { _count: { memberships: number } }) {
     isSystem: row.isSystem,
     systemKey: row.systemKey ?? null,
     visibility: row.visibility,
+    canPost,
   };
-}
-
-function summaryWithCanPost(
-  row: Channel & { _count: { memberships: number } },
-  workspaceRole: string,
-) {
-  const base = summary(row);
-  const canPost =
-    row.postPolicy === 'ALL_MEMBERS' ||
-    ['OWNER', 'PROJECT_MANAGER'].includes(workspaceRole);
-  return { ...base, canPost };
 }
 
 function validateParent(type: ChannelType, i: CreateInput) {
@@ -138,7 +134,7 @@ export function createChannelService(prisma: PrismaClient = getPrismaClient()) {
           const response = (i.type === 'PRIVATE' || visibility === 'SELECTED')
             ? await tx.channel.findUniqueOrThrow({ where: { id: row.id }, include: shape })
             : row;
-          return summary(response);
+          return summary(response, access.effectiveRole);
         });
       } catch (e) { return conflict(e); }
     },
@@ -190,21 +186,21 @@ export function createChannelService(prisma: PrismaClient = getPrismaClient()) {
         include: shape,
       });
       const more = rows.length > i.limit; const page = rows.slice(0, i.limit);
-      return { items: page.map(summary), nextCursor: more ? page.at(-1)?.id ?? null : null };
+      return { items: page.map((row) => summary(row, a.effectiveRole)), nextCursor: more ? page.at(-1)?.id ?? null : null };
     },
 
     async get(i: Input & { channelId: string }) {
       const access = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.View });
       const row = await prisma.channel.findUniqueOrThrow({ where: { id: access.channel.id }, include: shape });
-      return summaryWithCanPost(row, access.workspaceRole);
+      return summary(row, access.workspaceRole);
     },
 
     async update(i: Input & { channelId: string; name?: string; description?: string | null }, ctx: RequestContext) {
-      const { channel } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.Update });
-      try { return await prisma.$transaction(async (tx) => { const row = await tx.channel.update({ where: { id: channel.id }, data: { ...(i.name !== undefined ? { name: i.name } : {}), ...(i.description !== undefined ? { description: i.description } : {}) }, include: shape }); await recordAuditEvent(tx, { workspaceId: i.workspaceId, actorId: i.userId, action: ChannelAuditAction.Updated, targetType: 'Channel', targetId: row.id, metadata: { name: row.name }, ...ctx }); return summary(row); }); } catch(e) { return conflict(e); }
+      const { channel, workspaceRole } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.Update });
+      try { return await prisma.$transaction(async (tx) => { const row = await tx.channel.update({ where: { id: channel.id }, data: { ...(i.name !== undefined ? { name: i.name } : {}), ...(i.description !== undefined ? { description: i.description } : {}) }, include: shape }); await recordAuditEvent(tx, { workspaceId: i.workspaceId, actorId: i.userId, action: ChannelAuditAction.Updated, targetType: 'Channel', targetId: row.id, metadata: { name: row.name }, ...ctx }); return summary(row, workspaceRole); }); } catch(e) { return conflict(e); }
     },
 
-    async archive(i: Input & { channelId: string }, ctx: RequestContext) { const { channel } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.Archive }); return prisma.$transaction(async (tx) => { const row = await tx.channel.update({ where: { id: channel.id }, data: { archivedAt: new Date() }, include: shape }); await recordAuditEvent(tx, { workspaceId: i.workspaceId, actorId: i.userId, action: ChannelAuditAction.Archived, targetType: 'Channel', targetId: row.id, ...ctx }); return summary(row); }); },
+    async archive(i: Input & { channelId: string }, ctx: RequestContext) { const { channel, workspaceRole } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.Archive }); return prisma.$transaction(async (tx) => { const row = await tx.channel.update({ where: { id: channel.id }, data: { archivedAt: new Date() }, include: shape }); await recordAuditEvent(tx, { workspaceId: i.workspaceId, actorId: i.userId, action: ChannelAuditAction.Archived, targetType: 'Channel', targetId: row.id, ...ctx }); return summary(row, workspaceRole); }); },
     async remove(i: Input & { channelId: string }, ctx: RequestContext) { const { channel } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.Delete }); await prisma.$transaction(async (tx) => { await tx.channel.update({ where: { id: channel.id }, data: { deletedAt: new Date() } }); await recordAuditEvent(tx, { workspaceId: i.workspaceId, actorId: i.userId, action: ChannelAuditAction.Deleted, targetType: 'Channel', targetId: channel.id, ...ctx }); }); },
 
     async listMembers(i: Input & { channelId: string }) {
