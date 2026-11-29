@@ -86,6 +86,24 @@ export function createChannelService(prisma: PrismaClient = getPrismaClient()) {
       // SELECTED visibility is only valid on WORKSPACE-type channels.
       const visibility: ChannelVisibility = i.visibility === 'SELECTED' && i.type === 'WORKSPACE' ? 'SELECTED' : 'PUBLIC';
 
+      // departmentIds: only valid when creating a SELECTED workspace channel.
+      // Expand to the user IDs of active members of those departments, then
+      // merge into memberIds for initial membership seeding.
+      if (i.departmentIds && i.departmentIds.length > 0 && visibility !== 'SELECTED') {
+        throw new AppError(400, 'DEPARTMENT_IDS_REQUIRES_SELECTED', 'departmentIds may only be supplied when creating a SELECTED workspace channel');
+      }
+      let resolvedMemberIds: string[] = i.memberIds ? [...i.memberIds] : [];
+      if (i.departmentIds && i.departmentIds.length > 0 && visibility === 'SELECTED') {
+        const deptMembers = await prisma.departmentMembership.findMany({
+          where: { departmentId: { in: i.departmentIds }, department: { workspaceId: i.workspaceId } },
+          select: { userId: true },
+        });
+        const deptUserIds = deptMembers.map((m) => m.userId);
+        const combined = new Set([...resolvedMemberIds, ...deptUserIds]);
+        combined.delete(i.userId); // creator is added as ADMIN below; skip from MEMBER seed
+        resolvedMemberIds = [...combined];
+      }
+
       try {
         return await prisma.$transaction(async (tx) => {
           const row = await tx.channel.create({
@@ -114,9 +132,9 @@ export function createChannelService(prisma: PrismaClient = getPrismaClient()) {
               create: { channelId: row.id, userId: i.userId, role: 'ADMIN' },
               update: {},
             });
-            if (i.memberIds && i.memberIds.length > 0) {
+            if (resolvedMemberIds.length > 0) {
               const validMembers = await tx.workspaceMembership.findMany({
-                where: { workspaceId: i.workspaceId, userId: { in: i.memberIds }, status: 'ACTIVE' },
+                where: { workspaceId: i.workspaceId, userId: { in: resolvedMemberIds }, status: 'ACTIVE' },
                 select: { userId: true },
               });
               for (const m of validMembers) {
