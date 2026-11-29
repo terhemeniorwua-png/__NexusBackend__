@@ -49,7 +49,8 @@ export function createFileService(
       throw new AppError(
         503,
         'OBJECT_STORAGE_UNAVAILABLE',
-        'Private object storage is not configured',
+        'File storage is temporarily unavailable. Please try again or contact support.',
+        { expose: true, cause: { reason: 'not_configured' } },
       );
     }
     return storage;

@@ -68,6 +68,32 @@ export function createErrorHandler(
     }
 
     const normalized = normalizeError(error, config.isProduction);
+    const cause = (error as Error & { cause?: unknown })?.cause;
+    const safeCause =
+      cause === undefined
+        ? undefined
+        : cause instanceof Error
+          ? {
+              name: cause.name,
+              message: redactSensitiveText(cause.message),
+              ...(typeof (cause as Error & { code?: unknown }).code === 'string' ||
+              typeof (cause as Error & { code?: unknown }).code === 'number'
+                ? { code: redactSensitiveText(String((cause as Error & { code?: unknown }).code)) }
+                : {}),
+            }
+          : typeof cause === 'object' && cause !== null
+            ? Object.fromEntries(
+                Object.entries(cause as Record<string, unknown>).map(([key, value]) => [
+                  key,
+                  typeof value === 'string'
+                    ? redactSensitiveText(value)
+                    : typeof value === 'number' || typeof value === 'boolean' || value === null
+                      ? value
+                      : redactSensitiveText(String(value)),
+                ]),
+              )
+            : redactSensitiveText(String(cause));
+
     const safeError =
       error instanceof Error
         ? {
@@ -80,8 +106,12 @@ export function createErrorHandler(
                   code: redactSensitiveText(String((error as Error & { code?: unknown }).code)),
                 }
               : {}),
+            ...(safeCause !== undefined ? { cause: safeCause } : {}),
           }
-        : { message: redactSensitiveText(String(error)) };
+        : {
+            message: redactSensitiveText(String(error)),
+            ...(safeCause !== undefined ? { cause: safeCause } : {}),
+          };
     const context = {
       requestId: req.requestId,
       method: req.method,

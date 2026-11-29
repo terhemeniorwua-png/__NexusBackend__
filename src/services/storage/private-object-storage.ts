@@ -68,16 +68,20 @@ export function createS3CompatibleObjectStorage(
     }
   }
 
+  const storageUnavailableMessage = 'File storage is temporarily unavailable. Please try again or contact support.';
+
   async function request(
     method: 'GET' | 'PUT' | 'DELETE' | 'HEAD',
     key: string,
     input?: { body: Buffer; contentType: string },
   ): Promise<Response | null> {
+
     if (!config.endpoint || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
       throw new AppError(
         503,
         'OBJECT_STORAGE_UNAVAILABLE',
-        'Private object storage is not configured',
+        storageUnavailableMessage,
+        { expose: true, cause: { reason: 'not_configured' } },
       );
     }
 
@@ -94,7 +98,8 @@ export function createS3CompatibleObjectStorage(
       throw new AppError(
         503,
         'OBJECT_STORAGE_UNAVAILABLE',
-        'Private object storage configuration is invalid',
+        storageUnavailableMessage,
+        { expose: true, cause: { reason: 'invalid_configuration' } },
       );
     }
     assertKey(key);
@@ -151,11 +156,19 @@ export function createS3CompatibleObjectStorage(
         ...(method === 'PUT' ? { body } : {}),
         signal: AbortSignal.timeout(config.requestTimeoutMs),
       });
-    } catch {
+    } catch (error) {
       throw new AppError(
         502,
         'OBJECT_STORAGE_REQUEST_FAILED',
-        'Private object storage is unavailable',
+        storageUnavailableMessage,
+        {
+          expose: true,
+          cause: {
+            reason: 'request_failed',
+            providerStatus: null,
+            errorName: error instanceof Error ? error.name : 'Error',
+          },
+        },
       );
     }
     // S3 DELETE is idempotent: an already absent key is the desired state.
@@ -163,10 +176,19 @@ export function createS3CompatibleObjectStorage(
       return null;
     }
     if (!response.ok) {
+      const providerStatus = response.status;
+      await response.body?.cancel().catch(() => undefined);
       throw new AppError(
         502,
         'OBJECT_STORAGE_REQUEST_FAILED',
-        'Private object storage rejected the request',
+        storageUnavailableMessage,
+        {
+          expose: true,
+          cause: {
+            reason: 'provider_rejected',
+            providerStatus,
+          },
+        },
       );
     }
     return response;
@@ -178,14 +200,24 @@ export function createS3CompatibleObjectStorage(
     },
     async get(key, options) {
       const response = await request('GET', key);
-      if (!response) throw new Error('Unexpected missing object response');
+      if (!response) {
+        throw new AppError(
+          502,
+          'OBJECT_STORAGE_REQUEST_FAILED',
+          storageUnavailableMessage,
+          { expose: true, cause: { reason: 'missing_object_response', providerStatus: null } },
+        );
+      }
+      const providerStatus = response.status;
       const contentLength = Number(response.headers.get('content-length'));
       const maxReadBytes = options?.maxReadBytes ?? config.maxReadBytes ?? 2 * 1024 * 1024;
       const tooLargeCode = options?.tooLargeCode ?? 'OBJECT_STORAGE_RESPONSE_TOO_LARGE';
-      const tooLargeMessage = options?.tooLargeMessage ?? 'Stored logo exceeds the supported size';
       if (Number.isFinite(contentLength) && contentLength > maxReadBytes) {
         await response.body?.cancel();
-        throw new AppError(502, tooLargeCode, tooLargeMessage);
+        throw new AppError(502, tooLargeCode, storageUnavailableMessage, {
+          expose: true,
+          cause: { reason: 'response_too_large', providerStatus, contentLength, maxReadBytes },
+        });
       }
       const chunks: Buffer[] = [];
       let totalBytes = 0;
@@ -197,7 +229,10 @@ export function createS3CompatibleObjectStorage(
           totalBytes += value.byteLength;
           if (totalBytes > maxReadBytes) {
             await reader.cancel();
-            throw new AppError(502, tooLargeCode, tooLargeMessage);
+            throw new AppError(502, tooLargeCode, storageUnavailableMessage, {
+              expose: true,
+              cause: { reason: 'response_too_large', providerStatus, totalBytes, maxReadBytes },
+            });
           }
           chunks.push(Buffer.from(value));
         }
@@ -207,10 +242,15 @@ export function createS3CompatibleObjectStorage(
       const allowAnyContentType = options?.allowAnyContentType === true;
       const allowedContentTypes = options?.allowedContentTypes ?? ['image/png', 'image/jpeg', 'image/webp'];
       if (!allowAnyContentType && !allowedContentTypes.includes(contentType)) {
+        await response.body?.cancel().catch(() => undefined);
         throw new AppError(
           502,
           options?.invalidContentTypeCode ?? 'OBJECT_STORAGE_CONTENT_TYPE_INVALID',
-          options?.invalidContentTypeMessage ?? 'Stored logo has an unsupported content type',
+          storageUnavailableMessage,
+          {
+            expose: true,
+            cause: { reason: 'invalid_content_type', providerStatus, contentType },
+          },
         );
       }
       return {
