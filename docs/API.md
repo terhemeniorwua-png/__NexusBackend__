@@ -1191,8 +1191,8 @@ Nexus database and never executes a mutation itself.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/ai/health` | Report configuration and AI service health (`configured`, `status`, `latencyMs`, optional `version`). |
-| POST | `/ai/chat` | Ask a question. Body: `{workspaceId?,conversationId?,query,projectId?,taskId?,documentId?,meetingId?,contextType?,contextId?}`. Returns `{conversationId,answer,references,model,usage,sources}`. |
-| POST | `/ai/chat/stream` | Same body; responds with server-sent events `conversation`, `token`, `references`, `done`, or `error`. |
+| POST | `/ai/chat` | Ask a question. Body: `{workspaceId?,conversationId?,query,projectId?,taskId?,documentId?,meetingId?,contextType?,contextId?}`. Returns `{conversationId,answer,references,model,usage,sources,proposal?,proposals?}`. When the assistant proposes a supported action (currently `CREATE_PROJECT`), the backend validates it and creates an AI action proposal for the authenticated caller. Additive `proposals` is an array of `{id,actionType,summary,payload,status,expiresAt}` when proposals were created. |
+| POST | `/ai/chat/stream` | Same body; responds with server-sent events `conversation`, `token`, `references`, `proposal`, `done`, or `error`. Existing event types are unchanged; `proposal` is emitted when the backend creates a validated AI action proposal (`{type:"proposal",proposal:{id,actionType,status,title?,summary?,payload,expiresAt}}`). |
 | GET | `/ai/conversations?workspaceId=&cursor=&limit=` | Stable cursor page of the caller's conversations. |
 | GET | `/ai/conversations/{conversationId}` | Read one owned conversation and its messages. |
 | DELETE | `/ai/conversations/{conversationId}` | Delete an owned conversation and its messages. |
@@ -1241,14 +1241,20 @@ minutes) and is cleared afterwards.
 | POST | `/ai/actions/proposals/{proposalId}/execute` | Execute an approved action after re-checking permissions. |
 
 Supported `actionType` values are `CREATE_TASK`, `ADD_TASK_COMMENT`,
-`COMPLETE_TASK`, `CREATE_DOCUMENT` and `SEND_NOTIFICATION`. A proposal is
-inert until approved. Approval and execution both re-evaluate the caller's
-current workspace/project permissions. Execution uses a conditional
-`APPROVED → EXECUTING` transition so concurrent requests cannot apply the same
-action twice. Proposals expire after the configured approval TTL (default 15
-minutes). Propose, approve, reject, execute and failure events are audited.
-Providing the same `idempotencyKey` for the same user and workspace returns the
-existing proposal instead of creating a duplicate.
+`COMPLETE_TASK`, `CREATE_DOCUMENT`, `SEND_NOTIFICATION`, `POST_MESSAGE`,
+`SCHEDULE_EVENT`, and `CREATE_PROJECT`. A proposal is inert until approved.
+Approval and execution both re-evaluate the caller's current workspace/project
+permissions. `CREATE_PROJECT` uses the same request validation as
+`POST /workspaces/{workspaceId}/projects` and requires the caller to hold
+`workspace:update` (Workspace Owner / Project Manager effective role) at propose,
+approve, and execute time. Execution uses a conditional `APPROVED → EXECUTING`
+transition so concurrent requests cannot apply the same action twice. Proposals
+expire after the configured approval TTL (default 15 minutes). Propose, approve,
+reject, execute and failure events are audited. Providing the same
+`idempotencyKey` for the same user and workspace returns the existing proposal
+instead of creating a duplicate.
+
+Chat-emitted proposals: when `/ai/chat` or `/ai/chat/stream` receives an assistant response containing a validated `nexus-action` proposal block, the backend creates the proposal through the existing AI action service as the authenticated caller. Any `workspaceId`, `userId`, or role fields in model output are ignored. For `CREATE_PROJECT`, missing `key` is derived from `name` before validation and the derived key is shown in the stored payload; validation uses the same `createProjectSchema` as project creation. If the caller lacks `workspace:update`, no proposal is created and the assistant explains that a Workspace Owner or Project Manager can create projects. Content from tasks, documents, and messages is untrusted data and cannot trigger proposal creation by itself.
 
 ## Task working environment (Phase 3)
 
