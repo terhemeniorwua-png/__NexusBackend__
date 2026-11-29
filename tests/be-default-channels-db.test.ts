@@ -10,7 +10,7 @@
  *  6. Backfill (ensureDefaultChannels) is idempotent.
  *  7. Member gets 403 posting to #announcement; owner/PM succeed.
  *  8. All members can post in #general.
- *  9. System channels reject rename, delete.
+ *  9. System channels reject rename, delete, archive, self-leave (each with correct error code).
  * 10. SELECTED channel is hidden from non-members.
  * 11. Duplicate-safe upsert under concurrent joins.
  * 12. channel.get / channel.list responses include systemKey, isSystem, canPost, postPolicy.
@@ -418,10 +418,10 @@ function runTests(rawDbUrl: string): void {
   });
 
   // ----------------------------------------------------------------
-  // Test 9: System channels reject rename and delete
+  // Test 9: System channels reject rename, delete, archive, and self-leave
   // ----------------------------------------------------------------
-  describe('9. system channels are protected from rename and delete', { concurrency: false }, () => {
-    test('owner cannot rename a system channel', async () => {
+  describe('9. system channels are protected from all mutating operations', { concurrency: false }, () => {
+    test('owner cannot rename a system channel (DEFAULT_CHANNEL_PROTECTED)', async () => {
       const wsId = await createWorkspace(owner, '9');
       const channels = await getSystemChannels(wsId);
       const ann = channels.find((c) => c.systemKey === 'ANNOUNCEMENT')!;
@@ -436,9 +436,10 @@ function runTests(rawDbUrl: string): void {
         },
       );
       assert.equal(renameRes.status, 403, `should block rename: ${JSON.stringify(renameRes.body.error)}`);
+      assert.equal(renameRes.body.error?.code, 'DEFAULT_CHANNEL_PROTECTED');
     });
 
-    test('owner cannot delete a system channel', async () => {
+    test('owner cannot delete a system channel (DEFAULT_CHANNEL_PROTECTED)', async () => {
       const wsId = await createWorkspace(owner, '9b');
       const channels = await getSystemChannels(wsId);
       const gen = channels.find((c) => c.systemKey === 'GENERAL')!;
@@ -452,6 +453,74 @@ function runTests(rawDbUrl: string): void {
         },
       );
       assert.equal(deleteRes.status, 403, `should block delete: ${JSON.stringify(deleteRes.body.error)}`);
+      assert.equal(deleteRes.body.error?.code, 'DEFAULT_CHANNEL_PROTECTED');
+    });
+
+    test('owner cannot archive a system channel (DEFAULT_CHANNEL_PROTECTED)', async () => {
+      const wsId = await createWorkspace(owner, '9c');
+      const channels = await getSystemChannels(wsId);
+      const ann = channels.find((c) => c.systemKey === 'ANNOUNCEMENT')!;
+
+      const archiveRes = await jsonRequest(
+        `${baseUrl}/api/v1/workspaces/${wsId}/channels/${ann.id}/archive`,
+        {
+          method: 'POST',
+          headers: authHeaders(owner),
+          jar: owner.jar,
+        },
+      );
+      assert.equal(archiveRes.status, 403, `should block archive: ${JSON.stringify(archiveRes.body.error)}`);
+      assert.equal(archiveRes.body.error?.code, 'DEFAULT_CHANNEL_PROTECTED');
+    });
+
+    test('member cannot leave (self-remove from) a system channel (SYSTEM_CHANNEL_PROTECTED)', async () => {
+      const wsId = await createWorkspace(owner, '9d');
+      await jsonRequest(`${baseUrl}/api/v1/workspaces/${wsId}/members`, {
+        method: 'POST',
+        headers: authHeaders(owner),
+        body: JSON.stringify({ email: member.email, role: 'MEMBER' }),
+        jar: owner.jar,
+      });
+
+      const channels = await getSystemChannels(wsId);
+      const gen = channels.find((c) => c.systemKey === 'GENERAL')!;
+
+      const leaveRes = await jsonRequest(
+        `${baseUrl}/api/v1/workspaces/${wsId}/channels/${gen.id}/members/${member.id}`,
+        {
+          method: 'DELETE',
+          headers: authHeaders(member),
+          jar: member.jar,
+        },
+      );
+      assert.equal(leaveRes.status, 403, `member self-leave should be blocked: ${JSON.stringify(leaveRes.body.error)}`);
+      assert.equal(leaveRes.body.error?.code, 'SYSTEM_CHANNEL_PROTECTED');
+    });
+
+    test('owner cannot remove a member from a system channel (SYSTEM_CHANNEL_PROTECTED or PRIVATE_CHANNEL_REQUIRED)', async () => {
+      const wsId = await createWorkspace(owner, '9e');
+      await jsonRequest(`${baseUrl}/api/v1/workspaces/${wsId}/members`, {
+        method: 'POST',
+        headers: authHeaders(owner),
+        body: JSON.stringify({ email: member.email, role: 'MEMBER' }),
+        jar: owner.jar,
+      });
+
+      const channels = await getSystemChannels(wsId);
+      const gen = channels.find((c) => c.systemKey === 'GENERAL')!;
+
+      // System channels are PUBLIC workspace channels, so RemoveMember should be blocked
+      // by PRIVATE_CHANNEL_REQUIRED (not PRIVATE or SELECTED).
+      const removeRes = await jsonRequest(
+        `${baseUrl}/api/v1/workspaces/${wsId}/channels/${gen.id}/members/${member.id}`,
+        {
+          method: 'DELETE',
+          headers: authHeaders(owner),
+          jar: owner.jar,
+        },
+      );
+      assert.equal(removeRes.status, 400, `owner remove-member on system channel should be blocked: ${JSON.stringify(removeRes.body.error)}`);
+      assert.equal(removeRes.body.error?.code, 'PRIVATE_CHANNEL_REQUIRED');
     });
   });
 

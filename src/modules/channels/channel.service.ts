@@ -255,6 +255,10 @@ export function createChannelService(prisma: PrismaClient = getPrismaClient()) {
 
     async removeMember(i: Input & { channelId: string; memberUserId: string }, ctx: RequestContext) {
       const { channel } = await requireChannelAccess(prisma, { ...i, capability: ChannelCapability.RemoveMember });
+      // System channels cannot be left (self-removal) by any member.
+      if (channel.isSystem && i.memberUserId === i.userId) {
+        throw new AppError(403, 'SYSTEM_CHANNEL_PROTECTED', 'System channels cannot be left manually');
+      }
       if (channel.type !== 'PRIVATE' && channel.visibility !== 'SELECTED') throw new AppError(400, 'PRIVATE_CHANNEL_REQUIRED', 'Membership is managed only for private and selected-visibility channels');
       return prisma.$transaction(async (tx) => {
         const removed = await tx.channelMembership.deleteMany({ where: { channelId: channel.id, userId: i.memberUserId } });
