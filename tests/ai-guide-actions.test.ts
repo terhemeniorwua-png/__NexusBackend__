@@ -23,7 +23,7 @@ describe('AI guide retrieval', () => {
 
   test('guide sections are trusted static docs and do not contain user data', () => {
     const context = buildGuideContext('how do I create a project');
-    assert.ok(context.text.includes('Trusted Nexus product guide'));
+    assert.ok(context.text.includes('Trusted PITERON product guide'));
     assert.ok(context.sources.every((s) => s.type === 'guide' && s.title.startsWith('Guide: ')));
     // Static guide must not include workspace-specific identifiers or user content.
     assert.doesNotMatch(context.text, /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i);

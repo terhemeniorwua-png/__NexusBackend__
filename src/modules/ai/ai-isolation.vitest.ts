@@ -160,3 +160,75 @@ describe('AI access isolation (no output derived from inaccessible content)', ()
     await expect(assertAiWorkspaceEntitled(prisma as any, 'w1')).rejects.toMatchObject({ statusCode: 403, code: 'AI_PLAN_REQUIRED' });
   });
 });
+
+describe('AI product branding', () => {
+  it('system prompt contains PITERON and formerly-known-as instruction', async () => {
+    const prisma = makePrisma();
+    const contextService = {
+      build: vi.fn(async () => ({ workspaceId: 'w1', sources: [], text: '' })),
+    };
+    const usageService = {
+      assertWithinLimits: vi.fn(async () => undefined),
+      record: vi.fn(async () => undefined),
+    };
+
+    let captured: any = null;
+    const client = stubClient({
+      async chat(req: any) {
+        captured = req;
+        return { content: 'ok', model: 'm', usage, references: [] };
+      },
+    });
+
+    const service = createAiService({} as any, {
+      prisma,
+      client,
+      contextService: contextService as any,
+      usageService: usageService as any,
+    });
+
+    await service.chat({ userId: 'u1', workspaceId: 'w1', query: 'hello' } as any);
+
+    const system = captured.messages.find((m: any) => m.role === 'system')?.content ?? '';
+    expect(system).toContain('PITERON');
+    expect(system).toMatch(/formerly known as\s+Nexus/i);
+    expect(system).toMatch(/Always refer to the product as PITERON/i);
+    expect(system).toMatch(/silently use PITERON/i);
+    expect(system).toMatch(/treat it as meaning PITERON/i);
+  });
+
+  it('no class (a) Nexus string in src/modules/ai prompt/guide text', async () => {
+    const fs = await import('node:fs/promises');
+    const path = await import('node:path');
+    const root = path.resolve(__dirname);
+
+    const targetFiles = [
+      'ai.service.ts',
+      'ai-context.service.ts',
+      'guide/guide-retrieval.ts',
+      'guide/product-guide.ts',
+    ];
+
+    const allowlist = [
+      /AI_PRODUCT_FORMER_NAME/,
+      /nexus-action/, // protocol fence identifier (class b)
+    ];
+
+    const hits: string[] = [];
+    for (const rel of targetFiles) {
+      const full = path.join(root, rel);
+      const content = await fs.readFile(full, 'utf8');
+      const lines = content.split('\n');
+      lines.forEach((line, i) => {
+        if (!line.includes('Nexus')) return;
+        const trimmed = line.trim();
+        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*') || trimmed.startsWith('*/')) return;
+        const entry = `${rel}:${i + 1}:${trimmed}`;
+        const allowed = allowlist.some((p) => p.test(entry) || p.test(line));
+        if (!allowed) hits.push(entry);
+      });
+    }
+
+    expect(hits).toEqual([]);
+  });
+});
