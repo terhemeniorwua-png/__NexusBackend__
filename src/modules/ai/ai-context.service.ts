@@ -11,6 +11,7 @@ import {
 import { projectVisibleToUser } from '../projects/project-visibility';
 import type { AiSourceReference } from '../../services/providers/ai';
 import { buildGuideContext } from './guide/guide-retrieval';
+import { AI_PRODUCT_NAME } from './ai-brand';
 
 /**
  * Authorised AI context preparation (Phase 21).
@@ -442,7 +443,7 @@ export function createAiContextService(
 
       const userText = renderContext(userSources, config.aiMaxContextChars);
       const guideBlock = guide.text
-        ? `## Trusted Nexus product documentation\n${guide.text}\n\n## Authorised workspace data\n`
+        ? `## Trusted ${AI_PRODUCT_NAME} product documentation\n${guide.text}\n\n## Authorised workspace data\n`
         : '';
       let text = `${guideBlock}${userText}`.trim();
       if (text.length > config.aiMaxContextChars) {
