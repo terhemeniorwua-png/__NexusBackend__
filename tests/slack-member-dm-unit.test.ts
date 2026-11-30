@@ -67,7 +67,7 @@ const baseInput = {
 
 describe('Slack member DM delivery', () => {
   test('DM is enqueued only with a link plus preference on', async () => {
-    const created: Record<string, unknown>[] = [];
+    const created: Array<Record<string, unknown>> = [];
     const service = createSlackNotificationService({
       prisma: fakePrisma({
         integration: { id: 'int-1', config: { slackChannelId: 'C123' } },
@@ -80,26 +80,26 @@ describe('Slack member DM delivery', () => {
           { userId: 'user-1', slackEnabled: true },
           { userId: 'user-2', slackEnabled: false },
         ],
-        onCreate: (d) => created.push(d),
+        onCreate: (d: Record<string, unknown>) => created.push(d),
       }),
       logger: silentLogger(),
     });
 
     await service.enqueueTaskAssigned(baseInput);
 
-    const dmJobs = created.filter((j) => (j.payload as any)?.delivery === 'dm');
+    const dmJobs = created.filter((j) => (j.payload as Record<string, unknown>)?.delivery === 'dm');
     assert.equal(dmJobs.length, 1);
-    assert.equal((dmJobs[0]!.payload as any).userId, 'user-1');
-    assert.equal((dmJobs[0]!.payload as any).slackUserId, 'U1');
+    assert.equal((dmJobs[0]!.payload as Record<string, unknown>).userId, 'user-1');
+    assert.equal((dmJobs[0]!.payload as Record<string, unknown>).slackUserId, 'U1');
   });
 
   test('dedupe key stable and per-user', async () => {
-    const created: Record<string, unknown>[] = [];
+    const created: Array<Record<string, unknown>> = [];
     const service = createSlackNotificationService({
       prisma: fakePrisma({
         integration: { id: 'int-1', config: { slackChannelId: 'C123' } },
         links: [{ userId: 'user-1', slackUserId: 'U1' }],
-        onCreate: (d) => created.push(d),
+        onCreate: (d: Record<string, unknown>) => created.push(d),
       }),
       logger: silentLogger(),
     });
@@ -107,7 +107,7 @@ describe('Slack member DM delivery', () => {
     await service.enqueueTaskAssigned(baseInput);
     await service.enqueueTaskAssigned(baseInput);
 
-    const dmJobs = created.filter((j) => (j.payload as any)?.delivery === 'dm');
+    const dmJobs = created.filter((j) => (j.payload as Record<string, unknown>)?.delivery === 'dm');
     assert.equal(dmJobs.length, 2); // fake prisma doesn't enforce unique; key should be same
     assert.equal(dmJobs[0]!.dedupeKey, dmJobs[1]!.dedupeKey);
     assert.equal(dmJobs[0]!.dedupeKey, 'task.assigned:task-1:user-1:2026-11-17T09:00:00.000Z:dm:user-1');
@@ -115,18 +115,18 @@ describe('Slack member DM delivery', () => {
 
   test('revoked token on DM marks link revoked and stops retries', async () => {
     process.env.INTEGRATION_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64url');
-    const updates: any[] = [];
+    const updates: unknown[] = [];
     const service = createSlackNotificationService({
       prisma: {
         integrationSyncJob: {
-          updateMany: async (args: any) => { updates.push(args); return { count: 1 }; },
+          updateMany: async (args: unknown) => { updates.push(args); return { count: 1 }; },
         },
         integration: {
           updateMany: async () => ({ count: 1 }),
           update: async () => ({}),
         },
         slackUserLink: {
-          updateMany: async (args: any) => { updates.push({ slackUserLink: args }); return { count: 1 }; },
+          updateMany: async (args: unknown) => { updates.push({ slackUserLink: args }); return { count: 1 }; },
         },
         workspaceMembership: { findMany: async () => [] },
       } as unknown as PrismaClient,
@@ -152,20 +152,20 @@ describe('Slack member DM delivery', () => {
       integration: {
         id: 'int-1', workspaceId: 'ws-1', provider: 'SLACK', status: 'ACTIVE', enabled: true,
         accessTokenCiphertext: encryptIntegrationToken('xoxb-test-token'), config: {}, needsReconnect: false,
-      } as any,
-    } as any, new Date());
+      } as unknown,
+    } as unknown as Parameters<typeof service.processJob>[0], new Date());
 
     assert.equal(outcome, 'revoked');
-    assert.ok(updates.some((u) => u.slackUserLink?.data?.revokedAt));
+    assert.ok(updates.some((u) => (u as { slackUserLink?: { data?: { revokedAt?: unknown } } }).slackUserLink?.data?.revokedAt));
   });
 
   test('no token or secret-like value in enqueue result', async () => {
-    const created: Record<string, unknown>[] = [];
+    const created: Array<Record<string, unknown>> = [];
     const service = createSlackNotificationService({
       prisma: fakePrisma({
         integration: { id: 'int-1', config: { slackChannelId: 'C123' } },
         links: [{ userId: 'user-1', slackUserId: 'U1' }],
-        onCreate: (d) => created.push(d),
+        onCreate: (d: Record<string, unknown>) => created.push(d),
       }),
       logger: silentLogger(),
     });

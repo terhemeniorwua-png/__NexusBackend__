@@ -103,7 +103,7 @@ function runTests(rawDbUrl: string): void {
           team: { id: identity.slackTeamId, name: 'Test Team' },
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
-      return realFetch(input as any, init);
+      return realFetch(input as Parameters<typeof fetch>[0], init);
     }) as typeof fetch;
   }
 
@@ -148,9 +148,16 @@ function runTests(rawDbUrl: string): void {
       await db.prisma.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
       await db.prisma.user.deleteMany({ where: { id: { in: userIds } } });
       await db.prisma.$disconnect();
-    } catch { /* best-effort */ }
-    try { const { getPrismaClient } = await import('../src/db/prisma'); await getPrismaClient().$disconnect(); } catch {}
-    try { await disconnectRedis(); } catch {}
+        } catch {
+      /* best-effort */
+    }
+    try {
+      const { getPrismaClient } = await import('../src/db/prisma');
+      await getPrismaClient().$disconnect();
+    } catch {
+      /* best-effort */
+    }
+    try { await disconnectRedis(); } catch { /* best-effort */ }
   });
 
   test('connect returns a signed state bound to user and workspace', async () => {
@@ -169,7 +176,8 @@ function runTests(rawDbUrl: string): void {
   });
 
   test('forged, expired, replayed, or cross-user state is rejected', async () => {
-    const { createOAuthState, verifySlackMemberState } = await import('../src/modules/integrations/slack.oauth');
+    const { verifySlackMemberState } = await import('../src/modules/integrations/slack.oauth');
+    const { createOAuthState } = await import('../src/modules/integrations/oauth-state');
 
     // forged/tampered
     const connect = await jsonRequest(`${baseUrl}/api/v1/workspaces/${workspaceId}/integrations/slack/me/connect`, {
@@ -201,8 +209,7 @@ function runTests(rawDbUrl: string): void {
     const link = await db.prisma.slackUserLink.findUnique({ where: { workspaceId_userId: { workspaceId, userId: other.id } } });
     assert.ok(link, 'state identity should be used');
     const memberLink = await db.prisma.slackUserLink.findUnique({ where: { workspaceId_userId: { workspaceId, userId: member.id } } });
-    // member did not get linked by other's state
-    assert.equal(memberLink?.userId, member.id); // may or may not exist; ensure no cross-user overwrite
+    assert.equal(memberLink, null, 'member should not be linked by another user state');
     await db.prisma.slackUserLink.deleteMany({ where: { workspaceId, userId: other.id } });
     await db.prisma.$disconnect();
     globalThis.fetch = realFetch;
@@ -238,7 +245,7 @@ function runTests(rawDbUrl: string): void {
     const cb = await fetch(`${baseUrl}/api/v1/integrations/slack/me/callback?code=fake&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
     assert.equal(cb.status, 302);
     const location = cb.headers.get('location') ?? '';
-    assert.ok(location.includes('status=wrong_team'), location);
+    assert.ok(location.includes('status=team_mismatch'), location);
 
     const db2 = await connectTestDatabase(rawDbUrl);
     const link = await db2.prisma.slackUserLink.findUnique({ where: { workspaceId_userId: { workspaceId: ws, userId: member.id } } });
@@ -289,24 +296,22 @@ function runTests(rawDbUrl: string): void {
     assert.equal((res.body.error as Json | undefined)?.code, 'SLACK_WORKSPACE_NOT_CONNECTED');
   });
 
-  test('callback redirects with stable result codes for cancelled and failure', async () => {
-    // cancelled: Slack returns error=access_denied
+  test('callback redirects with stable result codes for denied and error', async () => {
     const connect = await jsonRequest(`${baseUrl}/api/v1/workspaces/${workspaceId}/integrations/slack/me/connect`, {
       method: 'POST', headers: auth(member), jar: member.jar,
     });
     assert.equal(connect.status, 200);
     const state = new URL((connect.body.data as { url: string }).url).searchParams.get('state')!;
-    const cancelled = await fetch(`${baseUrl}/api/v1/integrations/slack/me/callback?error=access_denied&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
-    assert.equal(cancelled.status, 302);
-    const cancelledLoc = cancelled.headers.get('location') ?? '';
-    assert.ok(cancelledLoc.includes('integration=slack-member'), cancelledLoc);
-    assert.ok(cancelledLoc.includes('status=cancelled'), cancelledLoc);
+    const denied = await fetch(`${baseUrl}/api/v1/integrations/slack/me/callback?error=access_denied&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
+    assert.equal(denied.status, 302);
+    const deniedLoc = denied.headers.get('location') ?? '';
+    assert.ok(deniedLoc.includes('integration=slack'), deniedLoc);
+    assert.ok(deniedLoc.includes('status=denied'), deniedLoc);
 
-    // failure: malformed/missing code
     const failure = await fetch(`${baseUrl}/api/v1/integrations/slack/me/callback?state=bad`, { redirect: 'manual' });
     assert.equal(failure.status, 302);
     const failureLoc = failure.headers.get('location') ?? '';
-    assert.ok(failureLoc.includes('status=failure'), failureLoc);
+    assert.ok(failureLoc.includes('status=error'), failureLoc);
   });
 
   test('GET /me returns workspaceConnected, linked, slackDisplayName (optional)', async () => {

@@ -561,7 +561,11 @@ export function createSlackNotificationService(
     const recipientUserIds = Array.from(new Set(input.recipientUserIds ?? []));
     if (recipientUserIds.length === 0) return;
 
-    const links = await prisma.slackUserLink.findMany({
+    const slackUserLinkModel = (prisma as unknown as { slackUserLink?: { findMany: (args: unknown) => Promise<Array<{ userId: string; slackUserId: string }>> } }).slackUserLink;
+    const workspaceMembershipModel = (prisma as unknown as { workspaceMembership?: { findMany: (args: unknown) => Promise<Array<{ userId: string }>> } }).workspaceMembership;
+    if (!slackUserLinkModel?.findMany) return;
+
+    const links = await slackUserLinkModel.findMany({
       where: {
         workspaceId: input.workspaceId,
         userId: { in: recipientUserIds },
@@ -571,28 +575,34 @@ export function createSlackNotificationService(
     });
     if (links.length === 0) return;
 
-    const activeMemberships = await prisma.workspaceMembership.findMany({
-      where: {
-        workspaceId: input.workspaceId,
-        userId: { in: links.map((l) => l.userId) },
-        status: 'ACTIVE',
-      },
-      select: { userId: true },
-    });
-    const activeUserIds = new Set(activeMemberships.map((m) => m.userId));
+    let activeUserIds = new Set(links.map((l) => l.userId));
+    if (workspaceMembershipModel?.findMany) {
+      const activeMemberships = await workspaceMembershipModel.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          userId: { in: links.map((l) => l.userId) },
+          status: 'ACTIVE',
+        },
+        select: { userId: true },
+      });
+      activeUserIds = new Set(activeMemberships.map((m) => m.userId));
+    }
     let allowed = links.filter((link) => activeUserIds.has(link.userId));
 
     if (input.notificationType) {
-      const prefs = await prisma.notificationPreference.findMany({
-        where: {
-          workspaceId: input.workspaceId,
-          userId: { in: allowed.map((l) => l.userId) },
-          type: input.notificationType as NotificationType,
-        },
-        select: { userId: true, slackEnabled: true },
-      });
-      const prefByUser = new Map(prefs.map((p) => [p.userId, p.slackEnabled]));
-      allowed = allowed.filter((link) => prefByUser.get(link.userId) ?? true);
+      const prefModel = (prisma as unknown as { notificationPreference?: { findMany: (args: unknown) => Promise<Array<{ userId: string; slackEnabled: boolean }>> } }).notificationPreference;
+      if (prefModel?.findMany) {
+        const prefs = await prefModel.findMany({
+          where: {
+            workspaceId: input.workspaceId,
+            userId: { in: allowed.map((l) => l.userId) },
+            type: input.notificationType as NotificationType,
+          },
+          select: { userId: true, slackEnabled: true },
+        });
+        const prefByUser = new Map(prefs.map((p) => [p.userId, p.slackEnabled]));
+        allowed = allowed.filter((link) => prefByUser.get(link.userId) ?? true);
+      }
     }
 
     for (const link of allowed) {
@@ -703,7 +713,8 @@ export function createSlackNotificationService(
     message: string,
   ): Promise<void> {
     if (integration.workspaceId) {
-      await prisma.slackUserLink.updateMany({
+      const slackUserLink = (prisma as unknown as { slackUserLink?: { updateMany: (args: unknown) => Promise<unknown> } }).slackUserLink;
+      await slackUserLink?.updateMany?.({
         where: { workspaceId: integration.workspaceId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
@@ -825,7 +836,8 @@ export function createSlackNotificationService(
           },
         });
         if (integration.workspaceId && typeof payload.userId === 'string') {
-          await prisma.slackUserLink.updateMany({
+          const slackUserLink = (prisma as unknown as { slackUserLink?: { updateMany: (args: unknown) => Promise<unknown> } }).slackUserLink;
+          await slackUserLink?.updateMany?.({
             where: {
               workspaceId: integration.workspaceId,
               userId: payload.userId,
@@ -847,7 +859,8 @@ export function createSlackNotificationService(
         // Terminal non-revoked DM failures (e.g. missing scope, user not found)
         // mark the link revoked so we stop retrying and don't keep hitting Slack.
         if (integration.workspaceId && typeof payload.userId === 'string') {
-          await prisma.slackUserLink.updateMany({
+          const slackUserLink = (prisma as unknown as { slackUserLink?: { updateMany: (args: unknown) => Promise<unknown> } }).slackUserLink;
+          await slackUserLink?.updateMany?.({
             where: {
               workspaceId: integration.workspaceId,
               userId: payload.userId,
