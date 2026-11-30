@@ -58,6 +58,9 @@ export interface SlackNotificationPayload {
   kind: SlackNotificationKind;
   text: string;
   metadata: Record<string, unknown>;
+  delivery?: 'channel' | 'dm';
+  slackUserId?: string;
+  userId?: string;
 }
 
 export interface EnqueueSlackNotificationInput {
@@ -66,6 +69,10 @@ export interface EnqueueSlackNotificationInput {
   dedupeKey: string;
   text: string;
   metadata?: Record<string, unknown>;
+  /** Workspace members to receive per-member DMs when linked and preference-enabled. */
+  recipientUserIds?: string[];
+  /** Notification preference type used for Slack DM opt-in checks. */
+  notificationType?: string;
 }
 
 export interface EnqueueSlackNotificationResult {
@@ -124,6 +131,8 @@ export interface TaskDueSoonSlackInput {
   status?: string | null;
   /** ISO timestamp recorded when the due-soon claim was made. */
   dueSoonNotifiedAt: string;
+  /** Assignees to receive per-member DMs when linked and preference-enabled. */
+  recipientUserIds?: string[];
 }
 
 export interface TaskOverdueSlackInput {
@@ -135,6 +144,8 @@ export interface TaskOverdueSlackInput {
   status?: string | null;
   /** ISO timestamp of the task due date; part of the idempotency key. */
   dueDate: string;
+  /** Assignees to receive per-member DMs when linked and preference-enabled. */
+  recipientUserIds?: string[];
 }
 
 export interface AutomationRunSlackInput {
@@ -374,6 +385,68 @@ export async function postSlackMessage(
   return { ok: false, retryable, revoked, error: slackError };
 }
 
+export async function openSlackConversation(input: {
+  accessToken: string;
+  slackUserId: string;
+  fetchImpl?: typeof fetch;
+  slackApiUrl?: string;
+}): Promise<SlackPostSuccess & { channel: string } | SlackPostFailure> {
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const base = (input.slackApiUrl ?? DEFAULT_SLACK_API_URL).replace(/\/+$/, '');
+  let response: Response;
+  try {
+    response = await fetchImpl(`${base}/conversations.open`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${input.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ users: input.slackUserId }),
+      signal: AbortSignal.timeout(SLACK_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      retryable: true,
+      revoked: false,
+      error: error instanceof Error ? error.message.slice(0, 300) : 'The Slack request failed',
+    };
+  }
+
+  if (response.status === 429) {
+    const retryAfterSeconds = Number(response.headers.get('retry-after'));
+    return {
+      ok: false,
+      retryable: true,
+      revoked: false,
+      error: 'Slack rate limit exceeded',
+      retryAfterMs: Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? retryAfterSeconds * 1000
+        : SLACK_MIN_BACKOFF_MS,
+    };
+  }
+
+  const body = (await response.json().catch(() => null)) as {
+    ok?: boolean;
+    error?: string;
+    channel?: { id?: string };
+  } | null;
+
+  if (response.ok && body?.ok && body.channel?.id) {
+    return { ok: true, channel: body.channel.id };
+  }
+
+  const slackError = body?.error ?? (response.ok ? 'unknown_error' : `http_${response.status}`);
+  const revoked = response.status === 401 || isSlackRevokedError(slackError);
+  const retryable =
+    !revoked &&
+    (response.status === 408 ||
+      response.status === 422 ||
+      response.status >= 500 ||
+      slackError === 'ratelimited');
+  return { ok: false, retryable, revoked, error: slackError };
+}
+
 /**
  * List the public channels the bot can post to.
  *
@@ -481,6 +554,77 @@ export function createSlackNotificationService(
   const maxRetries = Math.max(1, deps.maxRetries ?? SLACK_MAX_RETRIES);
   const backoffFor = deps.backoffFor ?? slackBackoffFor;
 
+  async function enqueueDirectMessages(
+    integrationId: string,
+    input: EnqueueSlackNotificationInput,
+  ): Promise<void> {
+    const recipientUserIds = Array.from(new Set(input.recipientUserIds ?? []));
+    if (recipientUserIds.length === 0) return;
+
+    const links = await prisma.slackUserLink.findMany({
+      where: {
+        workspaceId: input.workspaceId,
+        userId: { in: recipientUserIds },
+        revokedAt: null,
+      },
+      select: { userId: true, slackUserId: true },
+    });
+    if (links.length === 0) return;
+
+    const activeMemberships = await prisma.workspaceMembership.findMany({
+      where: {
+        workspaceId: input.workspaceId,
+        userId: { in: links.map((l) => l.userId) },
+        status: 'ACTIVE',
+      },
+      select: { userId: true },
+    });
+    const activeUserIds = new Set(activeMemberships.map((m) => m.userId));
+    let allowed = links.filter((link) => activeUserIds.has(link.userId));
+
+    if (input.notificationType) {
+      const prefs = await prisma.notificationPreference.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          userId: { in: allowed.map((l) => l.userId) },
+          type: input.notificationType as any,
+        },
+        select: { userId: true, slackEnabled: true },
+      });
+      const prefByUser = new Map(prefs.map((p) => [p.userId, p.slackEnabled]));
+      allowed = allowed.filter((link) => prefByUser.get(link.userId) ?? true);
+    }
+
+    for (const link of allowed) {
+      const dmDedupeKey = `${input.dedupeKey}:dm:${link.userId}`;
+      try {
+        await prisma.integrationSyncJob.create({
+          data: {
+            integrationId,
+            type: 'OUTBOUND_EVENT',
+            dedupeKey: dmDedupeKey,
+            payload: {
+              kind: input.kind,
+              text: input.text,
+              metadata: input.metadata ?? {},
+              delivery: 'dm',
+              slackUserId: link.slackUserId,
+              userId: link.userId,
+            } as Prisma.InputJsonValue,
+            maxRetries,
+          },
+        });
+      } catch (error) {
+        if (isUniqueViolation(error)) continue;
+        log.warn('slack_dm_enqueue_failed', {
+          workspaceId: input.workspaceId,
+          userId: link.userId,
+          error,
+        });
+      }
+    }
+  }
+
   async function enqueue(input: EnqueueSlackNotificationInput): Promise<EnqueueSlackNotificationResult> {
     const integration = await prisma.integration.findFirst({
       where: {
@@ -499,6 +643,10 @@ export function createSlackNotificationService(
     if (config.notificationsEnabled === false) {
       return { queued: false, reason: 'disabled' };
     }
+
+    // Per-member DMs are independent of the workspace channel setting.
+    await enqueueDirectMessages(integration.id, input);
+
     if (!slackChannelFromConfig(integration.config)) {
       return { queued: false, reason: 'not_configured' };
     }
@@ -513,6 +661,7 @@ export function createSlackNotificationService(
             kind: input.kind,
             text: input.text,
             metadata: input.metadata ?? {},
+            delivery: 'channel',
           } as Prisma.InputJsonValue,
           maxRetries,
         },
@@ -553,6 +702,12 @@ export function createSlackNotificationService(
     integration: Integration,
     message: string,
   ): Promise<void> {
+    if (integration.workspaceId) {
+      await prisma.slackUserLink.updateMany({
+        where: { workspaceId: integration.workspaceId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
     const claimed = await prisma.integration.updateMany({
       where: { id: integration.id, needsReconnect: false },
       data: {
@@ -614,12 +769,6 @@ export function createSlackNotificationService(
       return 'failed';
     }
 
-    const channel = slackChannelFromConfig(integration.config);
-    if (!channel) {
-      await failJob(job, now, 'SLACK_CHANNEL_NOT_CONFIGURED: set slackChannelId for the workspace');
-      return 'failed';
-    }
-
     const payload = (job.payload ?? {}) as Partial<SlackNotificationPayload>;
     const text = typeof payload.text === 'string' ? payload.text : '';
     if (!text.trim()) {
@@ -639,13 +788,89 @@ export function createSlackNotificationService(
       return 'failed';
     }
 
-    const posted = await postSlackMessage({
-      accessToken,
-      channel,
-      text,
-      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
-      ...(deps.slackApiUrl ? { slackApiUrl: deps.slackApiUrl } : {}),
-    });
+    const dmDelivery = payload.delivery === 'dm' && typeof payload.slackUserId === 'string';
+    let posted: SlackPostResult;
+    if (dmDelivery) {
+      const slackUserId = payload.slackUserId as string;
+      const opened = await openSlackConversation({
+        accessToken,
+        slackUserId,
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        ...(deps.slackApiUrl ? { slackApiUrl: deps.slackApiUrl } : {}),
+      });
+      if (!opened.ok) {
+        posted = opened;
+      } else {
+        posted = await postSlackMessage({
+          accessToken,
+          channel: opened.channel,
+          text,
+          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+          ...(deps.slackApiUrl ? { slackApiUrl: deps.slackApiUrl } : {}),
+        });
+      }
+
+      // For DM jobs, a revoked/bad bot token is an integration revocation;
+      // link-specific terminal failures mark the link revoked and stop retries.
+      if (!posted.ok && posted.revoked) {
+        const message = `SLACK_TOKEN_REVOKED: ${posted.error}`;
+        await markReconnectRequired(integration, message);
+        await failJob(job, now, message);
+        await prisma.integrationSyncJob.updateMany({
+          where: { integrationId: integration.id, status: 'PENDING' },
+          data: {
+            status: 'FAILED',
+            completedAt: now,
+            lastError: 'SLACK_RECONNECT_REQUIRED: the stored token was revoked',
+          },
+        });
+        if (integration.workspaceId && typeof payload.userId === 'string') {
+          await prisma.slackUserLink.updateMany({
+            where: {
+              workspaceId: integration.workspaceId,
+              userId: payload.userId,
+              revokedAt: null,
+            },
+            data: { revokedAt: now },
+          });
+        }
+        log.warn('slack_token_revoked', {
+          integrationId: integration.id,
+          workspaceId: integration.workspaceId,
+          jobId: job.id,
+          error: posted.error,
+        });
+        return 'revoked';
+      }
+
+      if (!posted.ok && !posted.retryable) {
+        // Terminal non-revoked DM failures (e.g. missing scope, user not found)
+        // mark the link revoked so we stop retrying and don't keep hitting Slack.
+        if (integration.workspaceId && typeof payload.userId === 'string') {
+          await prisma.slackUserLink.updateMany({
+            where: {
+              workspaceId: integration.workspaceId,
+              userId: payload.userId,
+              revokedAt: null,
+            },
+            data: { revokedAt: now },
+          });
+        }
+      }
+    } else {
+      const channel = slackChannelFromConfig(integration.config);
+      if (!channel) {
+        await failJob(job, now, 'SLACK_CHANNEL_NOT_CONFIGURED: set slackChannelId for the workspace');
+        return 'failed';
+      }
+      posted = await postSlackMessage({
+        accessToken,
+        channel,
+        text,
+        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        ...(deps.slackApiUrl ? { slackApiUrl: deps.slackApiUrl } : {}),
+      });
+    }
 
     if (posted.ok) {
       await prisma.integrationSyncJob.updateMany({
@@ -665,11 +890,10 @@ export function createSlackNotificationService(
       return 'succeeded';
     }
 
-    if (posted.revoked) {
+    if (!dmDelivery && posted.revoked) {
       const message = `SLACK_TOKEN_REVOKED: ${posted.error}`;
       await markReconnectRequired(integration, message);
       await failJob(job, now, message);
-      // Stop retrying every other queued message for this integration.
       await prisma.integrationSyncJob.updateMany({
         where: { integrationId: integration.id, status: 'PENDING' },
         data: {
@@ -711,15 +935,18 @@ export function createSlackNotificationService(
     }
 
     await failJob(job, now, message);
-    await prisma.integration.update({
-      where: { id: integration.id },
-      data: { lastError: message.slice(0, 500) },
-    });
+    if (!dmDelivery) {
+      await prisma.integration.update({
+        where: { id: integration.id },
+        data: { lastError: message.slice(0, 500) },
+      });
+    }
     log.error('slack_notification_failed', {
       integrationId: integration.id,
       jobId: job.id,
       attempts,
       error: posted.error,
+      delivery: dmDelivery ? 'dm' : 'channel',
     });
     return 'failed';
   }
@@ -743,6 +970,8 @@ export function createSlackNotificationService(
           assigneeId: input.assigneeId,
           assignedAt: input.assignedAt,
         },
+        recipientUserIds: [input.assigneeId],
+        notificationType: 'TASK_ASSIGNED',
       });
     },
     async enqueueTaskDueSoon(input) {
@@ -761,6 +990,8 @@ export function createSlackNotificationService(
           taskId: input.taskId,
           dueSoonNotifiedAt: input.dueSoonNotifiedAt,
         },
+        recipientUserIds: input.recipientUserIds ?? [],
+        notificationType: 'TASK_DUE_SOON',
       });
     },
     async enqueueTaskOverdue(input) {
@@ -779,6 +1010,8 @@ export function createSlackNotificationService(
           taskId: input.taskId,
           dueDate: input.dueDate,
         },
+        recipientUserIds: input.recipientUserIds ?? [],
+        notificationType: 'TASK_OVERDUE',
       });
     },
     async enqueueFormSubmitted(input) {
