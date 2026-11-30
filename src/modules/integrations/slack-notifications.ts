@@ -1,4 +1,4 @@
-import type { Integration, IntegrationSyncJob, Prisma, PrismaClient } from '@prisma/client';
+import type { Integration, IntegrationSyncJob, NotificationType, Prisma, PrismaClient } from '@prisma/client';
 import { getPrismaClient } from '../../db/prisma';
 import { createNotification } from '../../services/notifications';
 import { logger as defaultLogger, type Logger } from '../../utils/logger';
@@ -587,7 +587,7 @@ export function createSlackNotificationService(
         where: {
           workspaceId: input.workspaceId,
           userId: { in: allowed.map((l) => l.userId) },
-          type: input.notificationType as any,
+          type: input.notificationType as NotificationType,
         },
         select: { userId: true, slackEnabled: true },
       });

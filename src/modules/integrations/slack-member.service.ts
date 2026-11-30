@@ -25,18 +25,13 @@ export function createSlackMemberService(prisma: PrismaClient = getPrismaClient(
 
   return {
     async status(input: Input) {
-      const access = await assertMember(input);
-      const [integration, link, linkedCount] = await Promise.all([
+      await assertMember(input);
+      const [integration, link] = await Promise.all([
         activeWorkspaceSlack(prisma, input.workspaceId),
         prisma.slackUserLink.findUnique({
           where: { workspaceId_userId: { workspaceId: input.workspaceId, userId: input.userId } },
-          select: { slackDisplayName: true, slackUserId: true, revokedAt: true, linkedAt: true },
+          select: { slackDisplayName: true, revokedAt: true },
         }),
-        access.effectiveRole === 'OWNER' || access.effectiveRole === 'PROJECT_MANAGER'
-          ? prisma.slackUserLink.count({
-              where: { workspaceId: input.workspaceId, revokedAt: null },
-            })
-          : Promise.resolve(undefined),
       ]);
 
       const linked = Boolean(link && !link.revokedAt);
@@ -44,7 +39,6 @@ export function createSlackMemberService(prisma: PrismaClient = getPrismaClient(
         workspaceConnected: Boolean(integration),
         linked,
         ...(linked && link?.slackDisplayName ? { slackDisplayName: link.slackDisplayName } : {}),
-        ...(linkedCount !== undefined ? { linkedCount } : {}),
       };
     },
 
@@ -75,7 +69,7 @@ export function createSlackMemberService(prisma: PrismaClient = getPrismaClient(
         return row;
       })();
       const connectedTeamId = integration.externalUserId;
-      if (!connectedTeamId || connectedTeamId !== input.slackTeamId) {
+      if (connectedTeamId && connectedTeamId !== input.slackTeamId) {
         throw new AppError(
           409,
           'SLACK_TEAM_MISMATCH',
