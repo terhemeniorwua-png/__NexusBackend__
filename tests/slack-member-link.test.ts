@@ -245,7 +245,7 @@ function runTests(rawDbUrl: string): void {
     const cb = await fetch(`${baseUrl}/api/v1/integrations/slack/me/callback?code=fake&state=${encodeURIComponent(state)}`, { redirect: 'manual' });
     assert.equal(cb.status, 302);
     const location = cb.headers.get('location') ?? '';
-    assert.ok(location.includes('status=wrong_team'), location);
+    assert.ok(location.includes('status=team_mismatch'), location);
 
     const db2 = await connectTestDatabase(rawDbUrl);
     const link = await db2.prisma.slackUserLink.findUnique({ where: { workspaceId_userId: { workspaceId: ws, userId: member.id } } });

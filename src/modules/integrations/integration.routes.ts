@@ -364,10 +364,10 @@ export function createIntegrationRouter({
     const done = (status: Parameters<typeof slackMemberResultUrl>[0]) =>
       res.redirect(302, slackMemberResultUrl(status));
     const parsed = slackMemberCallbackQuerySchema.safeParse(req.query);
-    if (!parsed.success) return done('failure');
+    if (!parsed.success) return done('error');
     const { code, state, error } = parsed.data;
-    if (error) return done('cancelled');
-    if (!code) return done('failure');
+    if (error) return done('denied');
+    if (!code) return done('error');
     try {
       const claims = await verifySlackMemberState(state);
       const identity = await exchangeSlackMemberCode(code);
@@ -379,13 +379,13 @@ export function createIntegrationRouter({
       return done('connected');
     } catch (err) {
       if (err instanceof AppError) {
-        if (err.code === 'SLACK_TEAM_MISMATCH') return done('wrong_team');
+        if (err.code === 'SLACK_TEAM_MISMATCH') return done('team_mismatch');
         if (err.code === 'SLACK_WORKSPACE_NOT_CONNECTED') return done('workspace_not_connected');
       }
       logger.warn(
         `slack_member_oauth_failed: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return done('failure');
+      return done('error');
     }
   });
 
