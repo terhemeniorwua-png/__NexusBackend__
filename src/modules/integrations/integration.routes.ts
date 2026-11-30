@@ -31,6 +31,13 @@ import {
   verifySlackState,
 } from './slack.oauth';
 import {
+  exchangeSlackMemberCode,
+  slackMemberCallbackQuerySchema,
+  slackMemberResultUrl,
+  verifySlackMemberState,
+} from './slack.oauth';
+import { createSlackMemberService } from './slack-member.service';
+import {
   buildDriveAuthorizeUrl,
   driveAuthorizeQuerySchema,
   driveCallbackQuerySchema,
@@ -96,6 +103,7 @@ export function createIntegrationRouter({
   const router = Router();
   const requireAuth = createRequireAuth(config);
   const requireActive = createRequireActiveAccount();
+  const slackMemberService = createSlackMemberService();
 
   router.get(
     '/',
@@ -345,6 +353,36 @@ export function createIntegrationRouter({
       return done('connected');
     } catch {
       logger.warn('slack_default_connect_failed');
+      return done('error');
+    }
+  });
+
+  // Fixed Slack redirect URI for per-member identity linking.
+  router.get('/slack/me/callback', async (req, res) => {
+    const done = (status: Parameters<typeof slackMemberResultUrl>[0]) =>
+      res.redirect(302, slackMemberResultUrl(status));
+    const parsed = slackMemberCallbackQuerySchema.safeParse(req.query);
+    if (!parsed.success) return done('error');
+    const { code, state, error } = parsed.data;
+    if (error) return done('denied');
+    if (!code) return done('error');
+    try {
+      const claims = await verifySlackMemberState(state);
+      const identity = await exchangeSlackMemberCode(code);
+      await slackMemberService.link({
+        userId: claims.userId,
+        workspaceId: claims.workspaceId,
+        ...identity,
+      });
+      return done('connected');
+    } catch (err) {
+      if (err instanceof AppError) {
+        if (err.code === 'SLACK_TEAM_MISMATCH') return done('team_mismatch');
+        if (err.code === 'SLACK_WORKSPACE_NOT_CONNECTED') return done('workspace_not_connected');
+      }
+      logger.warn(
+        `slack_member_oauth_failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
       return done('error');
     }
   });

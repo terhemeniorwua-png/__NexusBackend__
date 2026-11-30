@@ -61,6 +61,7 @@ import {
 } from '../modules/resources/resource.routes';
 import { createSearchRouter } from '../modules/search/search.routes';
 import { createIntegrationRouter } from '../modules/integrations/integration.routes';
+import { createSlackMemberRouter } from '../modules/integrations/slack-member.routes';
 import { createWorkspaceIntegrationRouter } from '../modules/integrations/integration-picker.routes';
 import type { IntegrationPickerService } from '../modules/integrations/integration-picker.service';
 import {
@@ -141,6 +142,7 @@ export function createApiRouter({
   router.use('/workspaces/:workspaceId/projects/:projectId/task-templates', createTaskTemplateRouter({ config }));
   router.use('/workspaces/:workspaceId/projects/:projectId/starter-packs', createStarterPackRouter({ config }));
   router.use('/workspaces/:workspaceId/project-templates', createProjectTemplateRouter({ config }));
+  router.use('/workspaces/:workspaceId/integrations/slack', createSlackMemberRouter({ config }));
   router.use(
     '/workspaces/:workspaceId/projects/:projectId/tasks/:taskId/work-documents',
     createTaskWorkDocumentRouter({ config }),

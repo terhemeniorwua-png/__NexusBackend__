@@ -145,3 +145,101 @@ export function slackResultUrl(status: 'connected' | 'denied' | 'error'): string
   }
   return `${origin}/app/integrations?integration=slack&status=${status}`;
 }
+
+// ---------------------------------------------------------------------------
+// Per-member Slack identity link (opt-in). Identity only; no member token stored.
+// ---------------------------------------------------------------------------
+
+export const slackMemberAuthorizeQuerySchema = z.object({ workspaceId: z.string().uuid() });
+export const slackMemberCallbackQuerySchema = z.object({
+  code: z.string().min(1).max(500).optional(),
+  state: z.string().min(1).max(4000),
+  error: z.string().max(200).optional(),
+});
+
+export async function buildSlackMemberAuthorizeUrl(input: {
+  userId: string;
+  workspaceId: string;
+}): Promise<string> {
+  const { clientId, redirectUri } = slackConfig();
+  const { state } = await createOAuthState({
+    provider: 'slack-member',
+    userId: input.userId,
+    workspaceId: input.workspaceId,
+  });
+  const memberRedirectUri = slackMemberRedirectUri(redirectUri);
+  const u = new URL('https://slack.com/oauth/v2/authorize');
+  u.searchParams.set('client_id', clientId);
+  // User-scope identity only. No bot scope is requested so this flow does not
+  // alter the workspace app install. The exchanged token is used only to read
+  // authed_user/team identity and is never stored.
+  u.searchParams.set('user_scope', 'identity.basic');
+  u.searchParams.set('redirect_uri', memberRedirectUri);
+  u.searchParams.set('state', state);
+  return u.toString();
+}
+
+export function slackMemberRedirectUri(workspaceRedirectUri: string): string {
+  const url = new URL(workspaceRedirectUri);
+  if (!/\/callback$/.test(url.pathname)) {
+    throw new AppError(503, 'SLACK_NOT_CONFIGURED', 'SLACK_REDIRECT_URI must end with /callback');
+  }
+  url.pathname = url.pathname.replace(/\/callback$/, '/me/callback');
+  url.search = '';
+  return url.toString();
+}
+
+export async function verifySlackMemberState(
+  state: string,
+): Promise<{ userId: string; workspaceId: string }> {
+  const claims = await verifyOAuthState('slack-member', state);
+  if (!claims.workspaceId) {
+    throw new AppError(400, 'OAUTH_STATE_INVALID', 'The OAuth state is not valid');
+  }
+  return { userId: claims.userId, workspaceId: claims.workspaceId };
+}
+
+export async function exchangeSlackMemberCode(code: string): Promise<{
+  slackTeamId: string;
+  slackUserId: string;
+  slackDisplayName: string | null;
+}> {
+  const { clientId, clientSecret, redirectUri } = slackConfig();
+  const memberRedirectUri = slackMemberRedirectUri(redirectUri);
+  const res = await fetch('https://slack.com/api/oauth.v2.access', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      code,
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: memberRedirectUri,
+    }),
+  });
+  const body = (await res.json().catch(() => null)) as {
+    ok?: boolean;
+    authed_user?: { id?: string; name?: string };
+    team?: { id?: string; name?: string };
+    error?: string;
+  } | null;
+  if (!res.ok || !body?.ok || !body.authed_user?.id || !body.team?.id) {
+    throw new AppError(502, 'SLACK_OAUTH_FAILED', 'Slack did not return an identity');
+  }
+  return {
+    slackTeamId: body.team.id,
+    slackUserId: body.authed_user.id,
+    slackDisplayName: body.authed_user.name ?? body.team.name ?? null,
+  };
+}
+
+export function slackMemberResultUrl(
+  status: 'connected' | 'denied' | 'error' | 'team_mismatch' | 'workspace_not_connected',
+): string {
+  let origin = 'http://localhost:3000';
+  try {
+    if (process.env.FRONTEND_URL) origin = new URL(process.env.FRONTEND_URL).origin;
+  } catch {
+    /* keep default */
+  }
+  return `${origin}/app/integrations?integration=slack&scope=member&status=${status}`;
+}
