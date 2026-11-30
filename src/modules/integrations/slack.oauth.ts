@@ -232,14 +232,19 @@ export async function exchangeSlackMemberCode(code: string): Promise<{
   };
 }
 
-export function slackMemberResultUrl(
-  status: 'connected' | 'denied' | 'error' | 'team_mismatch' | 'workspace_not_connected',
-): string {
+export type SlackMemberCallbackResultCode =
+  | 'connected'
+  | 'cancelled'
+  | 'wrong_team'
+  | 'workspace_not_connected'
+  | 'failure';
+
+export function slackMemberResultUrl(status: SlackMemberCallbackResultCode): string {
   let origin = 'http://localhost:3000';
   try {
     if (process.env.FRONTEND_URL) origin = new URL(process.env.FRONTEND_URL).origin;
   } catch {
     /* keep default */
   }
-  return `${origin}/app/integrations?integration=slack&scope=member&status=${status}`;
+  return `${origin}/app/integrations?integration=slack-member&status=${status}`;
 }

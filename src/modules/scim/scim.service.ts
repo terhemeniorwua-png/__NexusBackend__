@@ -567,9 +567,10 @@ export function createScimService(
           },
           data: { status: 'SUSPENDED' },
         });
-        await tx.slackUserLink.deleteMany({
-          where: { workspaceId: workspace.id, userId: user.id },
-        });
+        const slackUserLink = (tx as unknown as { slackUserLink?: { deleteMany: (args: unknown) => Promise<unknown> } }).slackUserLink;
+        if (slackUserLink?.deleteMany) {
+          await slackUserLink.deleteMany({ where: { workspaceId: workspace.id, userId: user.id } });
+        }
       });
     }
 

@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { z } from 'zod';
 import type { AppConfig } from '../../config/env';
 import { createRequireActiveAccount, createRequireAuth } from '../../middleware/authenticate';
 import { validate } from '../../middleware/validation';
@@ -31,6 +32,7 @@ import {
   verifySlackState,
 } from './slack.oauth';
 import {
+  buildSlackMemberAuthorizeUrl,
   exchangeSlackMemberCode,
   slackMemberCallbackQuerySchema,
   slackMemberResultUrl,
@@ -362,10 +364,10 @@ export function createIntegrationRouter({
     const done = (status: Parameters<typeof slackMemberResultUrl>[0]) =>
       res.redirect(302, slackMemberResultUrl(status));
     const parsed = slackMemberCallbackQuerySchema.safeParse(req.query);
-    if (!parsed.success) return done('error');
+    if (!parsed.success) return done('failure');
     const { code, state, error } = parsed.data;
-    if (error) return done('denied');
-    if (!code) return done('error');
+    if (error) return done('cancelled');
+    if (!code) return done('failure');
     try {
       const claims = await verifySlackMemberState(state);
       const identity = await exchangeSlackMemberCode(code);
@@ -377,14 +379,37 @@ export function createIntegrationRouter({
       return done('connected');
     } catch (err) {
       if (err instanceof AppError) {
-        if (err.code === 'SLACK_TEAM_MISMATCH') return done('team_mismatch');
+        if (err.code === 'SLACK_TEAM_MISMATCH') return done('wrong_team');
         if (err.code === 'SLACK_WORKSPACE_NOT_CONNECTED') return done('workspace_not_connected');
       }
       logger.warn(
         `slack_member_oauth_failed: ${err instanceof Error ? err.message : String(err)}`,
       );
-      return done('error');
+      return done('failure');
     }
+  });
+
+  // Compat aliases for frontend PR #149 (query workspaceId style).
+  const slackMeQuerySchema = z.object({ workspaceId: z.string().uuid() });
+  router.get('/slack/me', requireAuth, requireActive, validate({ query: slackMeQuerySchema }), async (req, res) => {
+    const { workspaceId } = req.validated!.query as { workspaceId: string };
+    sendSuccess(res, await slackMemberService.status({ userId: userId(req), workspaceId }));
+  });
+  router.post('/slack/me/connect', requireAuth, requireActive, validate({ query: slackMeQuerySchema }), async (req, res) => {
+    const { workspaceId } = req.validated!.query as { workspaceId: string };
+    const uid = userId(req);
+    await slackMemberService.assertCanConnect({ userId: uid, workspaceId });
+    sendSuccess(res, { url: await buildSlackMemberAuthorizeUrl({ userId: uid, workspaceId }) });
+  });
+  router.get('/slack/me/connect', requireAuth, requireActive, validate({ query: slackMeQuerySchema }), async (req, res) => {
+    const { workspaceId } = req.validated!.query as { workspaceId: string };
+    const uid = userId(req);
+    await slackMemberService.assertCanConnect({ userId: uid, workspaceId });
+    sendSuccess(res, { url: await buildSlackMemberAuthorizeUrl({ userId: uid, workspaceId }) });
+  });
+  router.delete('/slack/me', requireAuth, requireActive, validate({ query: slackMeQuerySchema }), async (req, res) => {
+    const { workspaceId } = req.validated!.query as { workspaceId: string };
+    sendSuccess(res, await slackMemberService.unlink({ userId: userId(req), workspaceId }));
   });
 
   router.get(
