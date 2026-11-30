@@ -567,6 +567,9 @@ export function createScimService(
           },
           data: { status: 'SUSPENDED' },
         });
+        await tx.slackUserLink.deleteMany({
+          where: { workspaceId: workspace.id, userId: user.id },
+        });
       });
     }
 

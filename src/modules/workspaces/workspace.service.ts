@@ -1551,6 +1551,9 @@ export function createWorkspaceService(config: AppConfig, prisma?: PrismaClient)
         await tx.channelMembership.deleteMany({
           where: { userId: input.targetUserId, channel: { workspaceId: access.workspace.id } },
         });
+        await tx.slackUserLink.deleteMany({
+          where: { userId: input.targetUserId, workspaceId: access.workspace.id },
+        });
         await tx.institutionGroup.updateMany({
           where: { workspaceId: access.workspace.id, leadId: input.targetUserId },
           data: { leadId: null },

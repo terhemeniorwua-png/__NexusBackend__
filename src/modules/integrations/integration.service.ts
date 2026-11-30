@@ -421,6 +421,9 @@ export function createIntegrationService(
             },
           });
         }
+        if (integration.provider === 'SLACK' && integration.workspaceId) {
+          await tx.slackUserLink.deleteMany({ where: { workspaceId: integration.workspaceId } });
+        }
         await recordAuditEvent(tx, {
           workspaceId: integration.workspaceId,
           actorId: input.userId,
