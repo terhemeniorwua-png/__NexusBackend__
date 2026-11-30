@@ -92,11 +92,14 @@ export const updateNotificationPreferencesSchema = z
             type: z.enum(NotificationType),
             inAppEnabled: z.boolean().optional(),
             emailEnabled: z.boolean().optional(),
+            slackEnabled: z.boolean().optional(),
           })
           .strict()
           .refine(
             (preference) =>
-              preference.inAppEnabled !== undefined || preference.emailEnabled !== undefined,
+              preference.inAppEnabled !== undefined ||
+              preference.emailEnabled !== undefined ||
+              preference.slackEnabled !== undefined,
             { message: 'Provide at least one channel preference' },
           ),
       )

@@ -93,16 +93,17 @@ export function createNotificationService(prisma: PrismaClient = getPrismaClient
 
     async listPreferences(
       input: Input & { workspaceId: string },
-    ): Promise<Array<{ type: string; inAppEnabled: boolean; emailEnabled: boolean }>> {
+    ): Promise<Array<{ type: string; inAppEnabled: boolean; emailEnabled: boolean; slackEnabled: boolean }>> {
       const prefs = await prisma.notificationPreference.findMany({
         where: { workspaceId: input.workspaceId, userId: input.userId },
-        select: { type: true, inAppEnabled: true, emailEnabled: true },
+        select: { type: true, inAppEnabled: true, emailEnabled: true, slackEnabled: true },
         orderBy: { type: 'asc' },
       });
       return prefs.map((p) => ({
         type: p.type as string,
         inAppEnabled: p.inAppEnabled,
         emailEnabled: p.emailEnabled,
+        slackEnabled: p.slackEnabled,
       }));
     },
 
@@ -112,6 +113,7 @@ export function createNotificationService(prisma: PrismaClient = getPrismaClient
         type: NotificationType;
         inAppEnabled?: boolean;
         emailEnabled?: boolean;
+        slackEnabled?: boolean;
       },
     ): Promise<void> {
       // Verify the user is a member of the workspace
@@ -137,7 +139,7 @@ export function createNotificationService(prisma: PrismaClient = getPrismaClient
             type: input.type,
           },
         },
-        select: { inAppEnabled: true, emailEnabled: true },
+        select: { inAppEnabled: true, emailEnabled: true, slackEnabled: true },
       });
 
       await prisma.notificationPreference.upsert({
@@ -154,10 +156,12 @@ export function createNotificationService(prisma: PrismaClient = getPrismaClient
           type: input.type,
           inAppEnabled: input.inAppEnabled ?? existing?.inAppEnabled ?? true,
           emailEnabled: input.emailEnabled ?? existing?.emailEnabled ?? true,
+          slackEnabled: input.slackEnabled ?? existing?.slackEnabled ?? true,
         },
         update: {
           ...(input.inAppEnabled !== undefined ? { inAppEnabled: input.inAppEnabled } : {}),
           ...(input.emailEnabled !== undefined ? { emailEnabled: input.emailEnabled } : {}),
+          ...(input.slackEnabled !== undefined ? { slackEnabled: input.slackEnabled } : {}),
         },
       });
     },

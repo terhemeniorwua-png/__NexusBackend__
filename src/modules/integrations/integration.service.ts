@@ -421,6 +421,12 @@ export function createIntegrationService(
             },
           });
         }
+        if (integration.provider === 'SLACK' && integration.workspaceId) {
+          const slackUserLink = (tx as unknown as { slackUserLink?: { deleteMany: (args: unknown) => Promise<unknown> } }).slackUserLink;
+          if (slackUserLink?.deleteMany) {
+            await slackUserLink.deleteMany({ where: { workspaceId: integration.workspaceId } });
+          }
+        }
         await recordAuditEvent(tx, {
           workspaceId: integration.workspaceId,
           actorId: input.userId,

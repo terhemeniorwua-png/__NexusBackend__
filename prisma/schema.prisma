@@ -425,6 +425,7 @@ model User {
   formResponses                 FormResponse[]                @relation("FormSubmitter")
   calendarInvitations           EventInvitation[]             @relation("EventInvitations")
   integrations                  Integration[]                 @relation("UserIntegrations")
+  slackUserLinks                SlackUserLink[]               @relation("SlackUserLinksUser")
   automationsCreated            Automation[]                  @relation("AutomationCreatedBy")
   meetingsCreated               Meeting[]                     @relation("MeetingCreatedBy")
   meetingParticipations         MeetingParticipant[]          @relation("MeetingParticipants")
@@ -664,6 +665,7 @@ model Workspace {
   calendarEvents         CalendarEvent[]
   forms                  Form[]
   integrations           Integration[]                @relation("WorkspaceIntegrations")
+  slackUserLinks         SlackUserLink[]              @relation("SlackUserLinksWorkspace")
   integrationConnections IntegrationConnection[]      @relation("WorkspaceIntegrationConnections")
   integrationEventLinks  IntegrationEventLink[]
   automations            Automation[]                 @relation("WorkspaceAutomations")
@@ -902,6 +904,7 @@ model NotificationPreference {
   type         NotificationType
   inAppEnabled Boolean          @default(true)
   emailEnabled Boolean          @default(true)
+  slackEnabled Boolean          @default(true)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -2332,6 +2335,28 @@ model IntegrationEventLink {
   @@unique([integrationId, externalType, externalId])
   @@index([provider, workspaceId, localType, localId])
   @@index([workspaceId, provider])
+}
+
+/// Opt-in per-member Slack identity link. Identity only: no Slack tokens stored.
+/// DMs are sent through the workspace bot token when the member is linked.
+model SlackUserLink {
+  id               String    @id @default(uuid())
+  workspaceId      String
+  userId           String
+  slackTeamId      String
+  slackUserId      String
+  slackDisplayName String?
+  linkedAt         DateTime  @default(now())
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  workspace Workspace @relation("SlackUserLinksWorkspace", fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation("SlackUserLinksUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+  @@index([workspaceId, slackTeamId, slackUserId])
 }
 
 enum ImportSource {

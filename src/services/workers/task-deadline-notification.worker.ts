@@ -118,6 +118,7 @@ export function createTaskDeadlineNotificationWorker(
           taskTitle: task.title,
           status: task.status,
           dueDate: task.dueDate?.toISOString() ?? null,
+          recipientUserIds: task.assignees.map((a) => a.userId),
         };
       });
       if (!notifiedTask) continue;
@@ -130,6 +131,7 @@ export function createTaskDeadlineNotificationWorker(
         taskTitle: notifiedTask.taskTitle,
         status: notifiedTask.status,
         dueSoonNotifiedAt: now.toISOString(),
+        recipientUserIds: notifiedTask.recipientUserIds,
       });
     }
 
@@ -207,6 +209,7 @@ export function createTaskDeadlineNotificationWorker(
           taskTitle: task.title,
           status: task.status,
           dueDate: task.dueDate?.toISOString() ?? now.toISOString(),
+          recipientUserIds: task.assignees.map((a) => a.userId),
         };
       });
       if (!notifiedTask) continue;
@@ -219,6 +222,7 @@ export function createTaskDeadlineNotificationWorker(
         taskTitle: notifiedTask.taskTitle,
         status: notifiedTask.status,
         dueDate: notifiedTask.dueDate,
+        recipientUserIds: notifiedTask.recipientUserIds,
       });
     }
 

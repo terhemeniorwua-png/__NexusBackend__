@@ -320,6 +320,7 @@ export function createOrganizationService(prisma?: PrismaClient, storage?: Priva
         type,
         inAppEnabled: preference?.inAppEnabled ?? true,
         emailEnabled: preference?.emailEnabled ?? true,
+        slackEnabled: preference?.slackEnabled ?? true,
       };
     });
   }
@@ -345,6 +346,7 @@ export function createOrganizationService(prisma?: PrismaClient, storage?: Priva
             type: preference.type,
             inAppEnabled: preference.inAppEnabled ?? true,
             emailEnabled: preference.emailEnabled ?? true,
+            slackEnabled: (preference as { slackEnabled?: boolean }).slackEnabled ?? true,
           },
           update: {
             ...(preference.inAppEnabled !== undefined
@@ -352,6 +354,9 @@ export function createOrganizationService(prisma?: PrismaClient, storage?: Priva
               : {}),
             ...(preference.emailEnabled !== undefined
               ? { emailEnabled: preference.emailEnabled }
+              : {}),
+            ...((preference as { slackEnabled?: boolean }).slackEnabled !== undefined
+              ? { slackEnabled: (preference as { slackEnabled?: boolean }).slackEnabled }
               : {}),
           },
         });

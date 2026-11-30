@@ -23,10 +23,17 @@ export const updatePreferenceSchema = z
     type: notificationType,
     inAppEnabled: z.boolean().optional(),
     emailEnabled: z.boolean().optional(),
+    slackEnabled: z.boolean().optional(),
   })
-  .refine((value) => value.inAppEnabled !== undefined || value.emailEnabled !== undefined, {
-    message: 'Provide at least one channel preference',
-  });
+  .refine(
+    (value) =>
+      value.inAppEnabled !== undefined ||
+      value.emailEnabled !== undefined ||
+      value.slackEnabled !== undefined,
+    {
+      message: 'Provide at least one channel preference',
+    },
+  );
 
 export const preferenceParamsSchema = z.object({
   workspaceId: uuid,
