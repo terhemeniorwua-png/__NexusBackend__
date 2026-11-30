@@ -31,6 +31,7 @@ import type {
 } from './workspace.types';
 import { assertWorkspaceSeatCapacity } from '../billing/membership-billing';
 import { TeamCapability, requireTeamAccess } from '../authorization';
+import { ensureSystemChannelMembership } from '../channels/default-channels';
 
 /**
  * Workspace invitations.
@@ -1230,6 +1231,8 @@ export function createInvitationService(
               organizationRole: invitation.organizationRole,
             },
           });
+          // Add the new member to both system channels.
+          await ensureSystemChannelMembership(tx, invitation.workspaceId, user.id);
         }
 
         // The status guard makes the acceptance single use, even when two

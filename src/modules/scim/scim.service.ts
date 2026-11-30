@@ -14,6 +14,7 @@ import { recordAuditEvent, SecurityAuditAction } from '../../services/audit';
 import { requireWorkspaceAccess, WorkspaceCapability } from '../authorization';
 import { revokeAllSessions } from '../auth/session.service';
 import * as bcrypt from 'bcrypt';
+import { ensureSystemChannelMembership } from '../channels/default-channels';
 
 /**
  * SCIM 2.0 provisioning service.
@@ -394,6 +395,11 @@ export function createScimService(
       targetId: user.id,
       metadata: { email: user.email, workspaceId: workspace.id },
     });
+
+    // Add the provisioned user to both system channels.
+    await client.$transaction((tx) =>
+      ensureSystemChannelMembership(tx, input.workspaceId, user.id),
+    );
 
     return toScimUser(user, membership);
   }

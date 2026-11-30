@@ -1487,10 +1487,12 @@ model CommentMention {
 // ---------------------------------------------------------------------------
 
 model Channel {
-  id           String            @id @default(uuid())
-  isDefault    Boolean           @default(false)
+  id           String             @id @default(uuid())
+  isDefault    Boolean            @default(false)
+  isSystem     Boolean            @default(false)
   systemKey    String?
-  postPolicy   ChannelPostPolicy @default(ALL_MEMBERS)
+  postPolicy   ChannelPostPolicy  @default(ALL_MEMBERS)
+  visibility   ChannelVisibility  @default(PUBLIC)
   workspaceId  String
   type         ChannelType
   name         String
@@ -1501,8 +1503,8 @@ model Channel {
   createdById  String
   archivedAt   DateTime?
   deletedAt    DateTime?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
   workspace    Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   team         Team?                @relation(fields: [teamId], references: [id], onDelete: SetNull)
@@ -3443,6 +3445,11 @@ model ScimGroup {
 enum ChannelPostPolicy {
   ALL_MEMBERS
   MANAGERS_ONLY
+}
+
+enum ChannelVisibility {
+  PUBLIC
+  SELECTED
 }
 
 enum MessageContentType {

@@ -343,6 +343,13 @@ function buildTx(state: any) {
       delete: async () => ({ count: 1 }),
       upsert: async (arg: any) => arg.create,
     },
+    // No-op stubs so ensureSystemChannelMembership (called from createUser) does not throw.
+    channel: {
+      findMany: async () => [],
+    },
+    channelMembership: {
+      upsert: async (arg: any) => arg.create ?? {},
+    },
   };
 }
 

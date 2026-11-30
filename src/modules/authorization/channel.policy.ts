@@ -6,7 +6,7 @@ import { effectiveWorkspaceRole, isOrganizationRoleForWorkspace } from './organi
 export const ChannelCapability = {
   View: 'channel:view', Create: 'channel:create', Update: 'channel:update',
   Archive: 'channel:archive', Delete: 'channel:delete', AddMember: 'channel:add_member',
-  RemoveMember: 'channel:remove_member',
+  RemoveMember: 'channel:remove_member', Leave: 'channel:leave',
 } as const;
 export type ChannelCapabilityValue = (typeof ChannelCapability)[keyof typeof ChannelCapability];
 export interface ChannelAccess { channel: Channel; membership: ChannelMembership | null; workspaceRole: WorkspaceRole }
@@ -27,6 +27,12 @@ export async function requireChannelAccess(client: PrismaClient, input: {
       throw new AppError(404, 'CHANNEL_NOT_FOUND', 'That channel does not exist');
     }
   }
+
+  // System channels cannot be left by any member (they are auto-managed).
+  if (channel.isSystem && input.capability === ChannelCapability.Leave) {
+    throw new AppError(403, 'SYSTEM_CHANNEL_PROTECTED', 'System channels cannot be left manually');
+  }
+
   const implicitLegacyManager = manager && !wm.organizationRole;
   const manageCaps = [ChannelCapability.Update, ChannelCapability.Archive, ChannelCapability.Delete, ChannelCapability.AddMember, ChannelCapability.RemoveMember] as string[];
   const parent = await parentState(client, channel, input.userId);
@@ -39,6 +45,13 @@ export async function requireChannelAccess(client: PrismaClient, input: {
     if ([ChannelCapability.AddMember, ChannelCapability.RemoveMember].includes(input.capability as never) && membership?.role !== 'ADMIN' && !manager) throw new AppError(403, 'CHANNEL_ACCESS_DENIED', 'Channel administration is required');
     if (input.capability === ChannelCapability.Update && membership?.role !== 'ADMIN' && !manager) throw new AppError(403, 'CHANNEL_ACCESS_DENIED', 'Channel administration is required');
     if (input.capability === ChannelCapability.Archive && membership?.role !== 'ADMIN' && !manager) throw new AppError(403, 'CHANNEL_ACCESS_DENIED', 'Channel administration is required');
+  } else if (channel.visibility === 'SELECTED') {
+    // SELECTED channels are only visible to their explicit members (similar to PRIVATE).
+    membership = await client.channelMembership.findUnique({ where: { channelId_userId: { channelId: channel.id, userId: input.userId } } });
+    if (input.capability === ChannelCapability.View && !membership && !manager) {
+      throw new AppError(404, 'CHANNEL_NOT_FOUND', 'That channel does not exist');
+    }
+    if ([ChannelCapability.AddMember, ChannelCapability.RemoveMember].includes(input.capability as never) && membership?.role !== 'ADMIN' && !manager) throw new AppError(403, 'CHANNEL_ACCESS_DENIED', 'Channel administration is required');
   } else if (input.capability === ChannelCapability.View && !manager) {
     if (channel.type === 'WORKSPACE') {
       if (workspaceRole === 'COLLABORATOR') throw new AppError(403, 'CHANNEL_ACCESS_DENIED', 'Collaborators cannot view workspace channels');

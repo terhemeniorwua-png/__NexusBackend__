@@ -37,6 +37,10 @@ import type {
 } from './workspace.schemas';
 import type { DepartmentSummary, WorkspaceMember, WorkspaceSummary } from './workspace.types';
 import { reassignOpenTasksBeforeMemberRemoval } from './task-reassignment';
+import {
+  ensureDefaultChannels,
+  ensureSystemChannelMembership,
+} from '../channels/default-channels';
 import { revokeSsoSessionsForMember } from '../sso/sso.service';
 import {
   assertCanAssignOrganizationRole,
@@ -442,6 +446,10 @@ export function createWorkspaceService(config: AppConfig, prisma?: PrismaClient)
           ip: ctx.ip,
           userAgent: ctx.userAgent,
         });
+
+        // Create default system channels and add the owner to both.
+        await ensureDefaultChannels(tx, created.id, input.userId);
+        await ensureSystemChannelMembership(tx, created.id, input.userId);
 
         return created;
       });
@@ -1129,6 +1137,9 @@ export function createWorkspaceService(config: AppConfig, prisma?: PrismaClient)
           },
           include: { user: { select: { id: true, name: true, email: true, status: true } } },
         });
+
+        // Add new member to both system channels.
+        await ensureSystemChannelMembership(tx, access.workspace.id, user.id);
 
         await recordAuditEvent(tx, {
           workspaceId: access.workspace.id,

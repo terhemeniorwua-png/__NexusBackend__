@@ -33,6 +33,7 @@ import type {
 } from './workspace.schemas';
 import type { DiscoveredWorkspace, JoinCodeResult, JoinRequestSummary } from './workspace.types';
 import { assertWorkspaceSeatCapacity } from '../billing/membership-billing';
+import { ensureSystemChannelMembership } from '../channels/default-channels';
 
 /**
  * Organisation discovery and join requests.
@@ -620,6 +621,9 @@ export function createJoinRequestService(
               status: 'ACTIVE',
             },
           });
+
+          // Add the new member to both system channels.
+          await ensureSystemChannelMembership(tx, access.workspace.id, request.user.id);
 
           if (teamId) {
             await tx.teamMembership.upsert({
