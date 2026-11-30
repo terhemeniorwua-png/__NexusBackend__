@@ -498,6 +498,10 @@ accepted for frontend compatibility but does not make them workspace-shared.
 | GET | `/integrations/{integrationId}/slack/channels` | Workspace manager | List public Slack channels the connected bot can post to. |
 | GET | `/workspaces/{workspaceId}/integrations/google-calendar/calendars` | Workspace manager | List Google calendars the connected Google Calendar account can read. Expired tokens are refreshed; unusable tokens return a reconnect-required error. |
 | GET | `/workspaces/{workspaceId}/integrations/slack/channels` | Workspace manager | List public Slack channels the connected Slack bot can post to, with private flag and membership. Expired tokens are refreshed; unusable tokens return a reconnect-required error. |
+| GET | `/workspaces/{workspaceId}/integrations/slack/me` | Active workspace member | Return caller's Slack link status for the workspace (`workspaceConnected`, `linked`, optional `slackDisplayName`). Managers may also receive `linkedCount` (count only, no other member details). |
+| POST | `/workspaces/{workspaceId}/integrations/slack/me/connect` | Active workspace member | Return a Slack user-identity OAuth URL. State is signed, workspace/user bound, short-lived, and single-use. Returns `409 SLACK_WORKSPACE_NOT_CONNECTED` if the workspace has no active Slack connection. |
+| GET | `/workspaces/{workspaceId}/integrations/slack/me/callback` | Public OAuth callback | Validate state, exchange code, confirm Slack team matches the workspace's connected Slack team, store identity-only link, and redirect to frontend integrations page with stable `scope=member&status=...` result (`connected`, `denied`, `error`, `team_mismatch`, `workspace_not_connected`). The fixed Slack redirect URI is also accepted at `/integrations/slack/me/callback`. |
+| DELETE | `/workspaces/{workspaceId}/integrations/slack/me` | Active workspace member | Revoke and delete the caller's own Slack link only. |
 
 A saved `googleCalendarId` or `slackChannelId` must be one the matching picker endpoint currently returns for that connection; the config update path validates this before persisting.
 
@@ -564,6 +568,17 @@ name and link). Descriptions, comments, attachments, form answers, actor and
 assignee names, and automation error text are never sent. The form deep link is
 `{FRONTEND_URL}/app/forms/{encodedFormId}`; it resolves only when the
 recipient's active workspace matches the form's workspace.
+
+Per-member Slack DMs are opt-in. A member can link their own Slack identity
+(workspace-scoped, identity only, no member token stored) after the workspace
+Slack connection is active. When an eligible notification is generated and the
+member has an active link and Slack enabled in their notification preferences,
+a DM is queued through the same durable outbound queue with the same dedupe and
+retry rules. DM dedupe keys are stable and include the recipient. Members
+without a link are unaffected. If Slack reports a revoked/terminal error for a
+DM delivery, the link is marked revoked and retries stop. Links are removed on
+member removal/deactivation and when the workspace Slack connection is
+disconnected or revoked.
 
 When Slack rejects the stored token, the integration is marked
 `needsReconnect`, pending outbound jobs fail without retry, and every ACTIVE
